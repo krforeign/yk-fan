@@ -1429,6 +1429,7 @@ const hasSet = l=>setOf(l).length>0;
 S.ghostOn = store.get('yz-ghost')!=='0';
 const counted = l=>hasSet(l) && (S.ghostOn || l.tour!=='ghost');
 S.statTour = store.get('yz-stat-tour')||'all';
+S.mxMode = store.get('yz-mx')==='pos' ? 'pos' : 'song'; S.mxDate = '';
 let keyMapCache=null, keyMapSrc=null;
 function songMap(){ const songs=view().songs; if(keyMapSrc!==songs){ keyMapSrc=songs; keyMapCache=new Map(); songs.forEach(s=>{ const k=songKey(s.title); if(!keyMapCache.has(k)) keyMapCache.set(k,s) }) } return keyMapCache }
 const songFor = title=>songMap().get(songKey(title));
@@ -1504,9 +1505,57 @@ function statsTour(tid){
   }).join('');
   return `${head}
     <div class="tiles">${tile(shows.length,t('tShows'))}${tile(A.m.size,t('tUnique'))}${tile((A.plays/shows.length).toFixed(1),t('tAvg'))}${tile(core,t('tCore'))}${tile(rows.length-core,t('tRotate'))}</div>
-    <div class="st-block"><h3 class="sub-h">${t('matrixH')}</h3><p class="hint">${t('matrixP')}</p>${matrix}</div>
+    <div class="st-block"><h3 class="sub-h">${t('matrixH')}</h3><div class="seg mx-mode" role="group"><button type="button" data-act="mxMode" data-v="song" aria-pressed="${S.mxMode!=='pos'}">${t('mxBySong')}</button><button type="button" data-act="mxMode" data-v="pos" aria-pressed="${S.mxMode==='pos'}">${t('mxByPos')}</button></div>${S.mxMode==='pos' ? `<p class="hint">${t('mxPosP')}</p>${posTable(shows)}` : `<p class="hint">${t('matrixP')}</p>${matrix}`}</div>
     <div class="st-block"><h3 class="sub-h">${t('diffH')}</h3><ol class="diffs">${diffs}</ol></div>
     <div class="st-block"><h3 class="sub-h">${t('albumMixH')}</h3><p class="hint">${t('albumMixP')}</p>${mixBar(g, A.plays, true)}${legend()}${mixTable(g, A.plays)}</div>`;
+}
+// line the shows up slot by slot. Each show is matched to the slots built so far (longest common run of songs);
+// a song that replaced another fills the free slot next to it, an extra song opens a new slot there.
+function alignSlots(shows, part){
+  const slots = [];
+  shows.forEach(l=>{
+    const arr = l[part]||[], ks = arr.map(songKey), n = slots.length, m = arr.length;
+    const dp = Array.from({length:n+1}, ()=>new Int16Array(m+1));
+    for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) dp[i][j] = slots[i].v.has(ks[j]) ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
+    const pairs = []; let i=0, j=0;
+    while(i<n && j<m){ if(slots[i].v.has(ks[j]) && dp[i][j]===dp[i+1][j+1]+1){ pairs.push([i,j]); i++; j++ } else if(dp[i+1][j]>=dp[i][j+1]) i++; else j++ }
+    pairs.push([n,m]);
+    const put = (slot,j)=>{ const k=ks[j]; let v=slot.v.get(k); if(!v){ v={name:arr[j], shows:[]}; slot.v.set(k,v) } v.shows.push(l); slot.at.set(l.id,j) };
+    const ops = []; let pi=-1, pj=-1;
+    pairs.forEach(([a,b])=>{ ops.push({s0:pi+1, s1:a, j0:pj+1, j1:b, hit:a<n}); pi=a; pj=b });
+    for(let x=ops.length-1;x>=0;x--){            // back to front, so inserting slots keeps earlier indexes valid
+      const o = ops[x];
+      if(o.hit) put(slots[o.s1], o.j1);
+      const k = Math.min(o.s1-o.s0, o.j1-o.j0);
+      for(let y=0;y<k;y++) put(slots[o.s0+y], o.j0+y);
+      const extra = []; for(let y=k;y<o.j1-o.j0;y++) extra.push({v:new Map(), at:new Map()});
+      slots.splice(o.s0+k, 0, ...extra); extra.forEach((sl,y)=>put(sl, o.j0+k+y));
+    }
+  });
+  return slots;
+}
+// the same shows laid out by position: one row per slot (main set, then encore), the songs that filled it side by side
+function posTable(shows){
+  const sel = shows.find(l=>l.id===S.mxDate);
+  const dates = l=>fmtD(l.d.slice(5));
+  const row = (sl, idx, en)=>{
+    const list = [...sl.v.values()];
+    const cells = list.map(v=>{
+      const all = v.shows.length===shows.length;
+      const when = all ? '' : v.shows.length<=4 ? v.shows.map(dates).join(' · ') : t('mxNShows').replace('{n}',v.shows.length);
+      const hit = sel ? (v.shows.includes(sel)?' hit':' dim') : '';
+      return `<div class="v${hit}" title="${esc(v.shows.map(dates).join(', '))}"><span>${songCell(v.name)}</span>${when?`<small>${when}</small>`:''}</div>`;
+    }).join('');
+    // the number most shows had in this slot (the exact one for the picked date)
+    const mode = ()=>{ const c=new Map(); sl.at.forEach(j=>c.set(j,(c.get(j)||0)+1)); return [...c].sort((a,b)=>b[1]-a[1]||a[0]-b[0])[0][0]+1 };
+    const n = sel ? (sl.at.has(sel.id) ? sl.at.get(sel.id)+1 : null) : mode();
+    const lab = n==null ? '–' : (en?'EN':'')+n;
+    const varies = list.length>1 || list.some(v=>v.shows.length<shows.length);
+    return `<tr class="${en?'en ':''}${varies?'var':''}"><th scope="row">${lab}</th><td><div class="vs">${cells}</div></td></tr>`;
+  };
+  const rows = alignSlots(shows,'s').map((sl,i)=>row(sl,i,false)).join('') + alignSlots(shows,'e').map((sl,i)=>row(sl,i,true)).join('');
+  const chips = `<div class="mx-dates"><button type="button" data-act="mxDate" data-v="" aria-pressed="${!sel}">${t('mxAll')}</button>${shows.map(l=>`<button type="button" data-act="mxDate" data-v="${esc(l.id)}" aria-pressed="${sel===l}">${dates(l)}<small>${esc(shortVenue(l))}</small></button>`).join('')}</div>`;
+  return `${chips}<div class="pos-wrap"><table class="pos"><tbody>${rows}</tbody></table></div>`;
 }
 function shortVenue(l){
   const g = l.tour==='ghost' && GHOST_DATES.find(x=>x.d===l.d);
@@ -2432,7 +2481,9 @@ root.addEventListener('click', e=>{
     case 'lang': S.lang=v; store.set('yz-lang',v); render(true); return;
     case 'show': S.show=v; store.set('yz-show',v); render(true); if(b.dataset.jump){ const el=document.getElementById(b.dataset.jump); if(el) el.scrollIntoView({block:'start'}) } return;
     case 'ghostToggle': S.ghostOn=!S.ghostOn; store.set('yz-ghost', S.ghostOn?'1':'0'); playMap=null; render(true); return;
-    case 'statTour': S.statTour=v; store.set('yz-stat-tour',v); render(true); { const el=document.getElementById('ls-tour'); if(el) el.scrollIntoView({block:'start'}) } return;
+    case 'mxMode': S.mxMode=v==='pos'?'pos':'song'; store.set('yz-mx',S.mxMode); render(true); return;
+    case 'mxDate': S.mxDate = S.mxDate===v ? '' : v; render(true); return;
+    case 'statTour': S.mxDate=''; S.statTour=v; store.set('yz-stat-tour',v); render(true); { const el=document.getElementById('ls-tour'); if(el) el.scrollIntoView({block:'start'}) } return;
     case 'appTab': S.appTab=v; render(true); return;
     case 'reqOpen': openReq(); return;
     case 'callFilter': S.callFilter = S.callFilter===v ? '' : v; render(true); return;

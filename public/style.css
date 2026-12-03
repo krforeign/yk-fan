@@ -1686,3 +1686,28 @@ label.chk.wide{grid-column:1/-1;display:flex;align-items:center;gap:.5em;font-si
   .player .clip-note{order:9;flex-basis:100%}
   html.song-playing .song-mode .player .clip-note{display:none}
 }
+
+/* setlist by position */
+.mx-mode{display:inline-grid;min-width:16em;margin:0 0 14px}
+.mx-dates{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.mx-dates button{font:500 12px/1 var(--f-geo);padding:7px 11px;border-radius:999px;border:1px solid var(--rule);background:none;color:var(--ink);cursor:pointer}
+.mx-dates button small{font:400 10.5px/1 var(--f-ja);color:var(--muted);margin-left:5px}
+.mx-dates button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.mx-dates button[aria-pressed="true"] small{color:inherit;opacity:.75}
+.pos-wrap{max-width:760px;border:1px solid var(--rule);border-radius:var(--r);background:var(--card);overflow:hidden}
+.pos{width:100%;border-collapse:collapse}
+.pos th{width:3.4em;padding:0 4px;font:500 12px/1 var(--f-geo);color:var(--muted);text-align:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.pos tr.en th{color:var(--glow)}
+.pos td{padding:0;border-bottom:1px solid var(--line)}
+.pos tr:last-child th,.pos tr:last-child td{border-bottom:0}
+.pos .vs{display:flex;flex-wrap:wrap;height:100%}
+.pos .v{flex:1 1 8em;min-width:0;min-height:44px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;border-left:1px solid var(--line);transition:opacity .15s}
+.pos .v:first-child{border-left:0}
+.pos .v span{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.pos .v a{color:var(--ink);text-decoration:none}
+.pos .v a:hover{text-decoration:underline}
+.pos .v small{font:400 10.5px/1.3 var(--f-geo);color:var(--muted)}
+.pos tr.var .v{background:color-mix(in srgb, var(--mark) 22%, transparent)}
+.pos .v.hit{background:color-mix(in srgb, var(--glow) 16%, transparent);box-shadow:inset 0 0 0 2px var(--glow)}
+.pos .v.dim{opacity:.32}
+@media (max-width:600px){ .pos .v{flex-basis:6.5em;padding:8px 6px} .pos .v span{font-size:13px} .mx-dates{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-2px;padding:2px} .mx-dates button{flex:none} }
