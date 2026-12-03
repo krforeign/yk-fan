@@ -1687,27 +1687,27 @@ label.chk.wide{grid-column:1/-1;display:flex;align-items:center;gap:.5em;font-si
   html.song-playing .song-mode .player .clip-note{display:none}
 }
 
-/* setlist by position */
+/* setlists side by side */
 .mx-mode{display:inline-grid;min-width:16em;margin:0 0 14px}
-.mx-dates{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
-.mx-dates button{font:500 12px/1 var(--f-geo);padding:7px 11px;border-radius:999px;border:1px solid var(--rule);background:none;color:var(--ink);cursor:pointer}
-.mx-dates button small{font:400 10.5px/1 var(--f-ja);color:var(--muted);margin-left:5px}
-.mx-dates button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
-.mx-dates button[aria-pressed="true"] small{color:inherit;opacity:.75}
-.pos-wrap{max-width:760px;border:1px solid var(--rule);border-radius:var(--r);background:var(--card);overflow:hidden}
-.pos{width:100%;border-collapse:collapse}
-.pos th{width:3.4em;padding:0 4px;font:500 12px/1 var(--f-geo);color:var(--muted);text-align:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-.pos tr.en th{color:var(--glow)}
-.pos td{padding:0;border-bottom:1px solid var(--line)}
-.pos tr:last-child th,.pos tr:last-child td{border-bottom:0}
-.pos .vs{display:flex;flex-wrap:wrap;height:100%}
-.pos .v{flex:1 1 8em;min-width:0;min-height:44px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;border-left:1px solid var(--line);transition:opacity .15s}
-.pos .v:first-child{border-left:0}
-.pos .v span{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
-.pos .v a{color:var(--ink);text-decoration:none}
-.pos .v a:hover{text-decoration:underline}
-.pos .v small{font:400 10.5px/1.3 var(--f-geo);color:var(--muted)}
-.pos tr.var .v{background:color-mix(in srgb, var(--mark) 22%, transparent)}
-.pos .v.hit{background:color-mix(in srgb, var(--glow) 16%, transparent);box-shadow:inset 0 0 0 2px var(--glow)}
-.pos .v.dim{opacity:.32}
-@media (max-width:600px){ .pos .v{flex-basis:6.5em;padding:8px 6px} .pos .v span{font-size:13px} .mx-dates{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-2px;padding:2px} .mx-dates button{flex:none} }
+.slx-wrap{overflow:auto;max-height:80vh;max-width:100%;width:fit-content;border:1px solid var(--rule);border-radius:var(--r);background:var(--card);scrollbar-width:thin}
+.slx{border-collapse:separate;border-spacing:0}
+.slx th,.slx td{border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+.slx thead th{position:sticky;top:0;z-index:2;background:var(--card);padding:9px 6px 7px;border-bottom:1px solid var(--ink);font-weight:400;text-align:center;min-width:0}
+.slx thead th span{display:block;font:500 12.5px/1.1 var(--f-geo)}
+.slx thead th small{display:block;font-size:10.5px;color:var(--muted);margin-top:3px}
+.slx .no{position:sticky;left:0;z-index:1;background:var(--card);min-width:2.6em;padding:0 6px;text-align:center;font:500 11.5px/1 var(--f-geo);color:var(--muted);font-variant-numeric:tabular-nums}
+.slx thead .no{z-index:3;min-width:2.6em}
+.slx tr.en .no{color:var(--glow)}
+.slx td{padding:0;height:36px}
+.slx td button{display:block;width:100%;height:100%;min-height:36px;padding:6px 9px;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;line-height:1.3;text-align:left;cursor:pointer;width:10.5em;overflow-wrap:anywhere}
+.slx td.chg{background:color-mix(in srgb, var(--mark) 45%, transparent)}
+.slx td.chg button{color:var(--mark-ink, var(--ink));font-weight:600}
+.slx td.n button::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--glow);margin-left:6px;vertical-align:2px}
+.slx td.pick{background:color-mix(in srgb, var(--glow) 22%, transparent);box-shadow:inset 0 0 0 2px var(--glow)}
+.slx td.x::after{content:"";display:block}
+.slx tr.ensep td{height:auto;padding:6px 10px;font:600 11px/1 var(--f-geo);letter-spacing:.12em;color:var(--glow);background:color-mix(in srgb, var(--glow) 8%, var(--card))}
+.slx tr.ensep td span{position:sticky;left:3.4em}
+.slx tbody tr:hover td,.slx tbody tr:hover th{border-bottom-color:var(--rule)}
+.mx-legend .mxs.chg{background:color-mix(in srgb, var(--mark) 45%, transparent)}
+.mx-legend .mxs.pick{background:color-mix(in srgb, var(--glow) 22%, transparent);box-shadow:inset 0 0 0 2px var(--glow)}
+@media (max-width:600px){ .slx td button{font-size:12.5px;padding:6px 7px;width:8.6em} }
