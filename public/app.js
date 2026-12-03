@@ -178,7 +178,7 @@ async function loadData(){
 let DATA = {v:2, updated:'', songs:[], cheers:[], storage:false};
 function normSong(s){
   s.note = s.note||{ja:'',ko:''};
-  s.ytType = ['mv','live','audio','other'].includes(s.ytType) ? s.ytType : '';
+  s.ytType = SK.normType(s.ytType);
   s.lines = (s.lines||[]).flatMap(l=>{
     if(l.kind) return [Object.assign({t:null,kind:'lyric',ly:'',pr:'',tr:'',marks:[],label:'',labelKo:'',c:'',text:'',textKo:'',nj:'',nk:''}, l)];
     const base={t:l.t==null?null:l.t, nj:l.mj||'', nk:l.mk||'', pr:'', tr:'', marks:[], ly:'', label:'', c:'', text:''};
@@ -187,6 +187,7 @@ function normSong(s){
     }
     return [Object.assign({}, base, {kind:'cheer', label:l.sec||'', c:l.act||'', text:l.call||''})];
   });
+  SK.migrateVers(s, lines=>normSong({lines}).lines);
   return s;
 }
 function normData(d){
@@ -216,6 +217,472 @@ window.addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); S.instal
 window.addEventListener('appinstalled', ()=>{ S.installEvt=null; S.appMsg='installed'; const b=document.getElementById('app-install'); if(b) b.hidden=true; const m=document.getElementById('app-msg'); if(m) m.textContent=t('appInstalled') });
 const t = k=>T[S.lang][k]!=null ? T[S.lang][k] : (T.ja[k]!=null?T.ja[k]:k);
 const L = (ja,ko)=>S.lang==='ko' ? (ko||ja) : (ja||ko);
+/* ================= song tab engine =================
+   Versions (several videos per song), play range, instrumental / unreleased notes, credit form, caption import,
+   timed-text parsing (LRC / SRT / WebVTT / transcript), smooth player clock, tap keys, scroll intent, draft writer.
+   Originally songkit.js; now part of this file. */
+const SongKit = (()=>{
+const SK = { version:'1.0.0' };
+const env = { esc:s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),
+              ico:()=> '', t:k=>k, L:(a,b)=>a||b||'', lang:()=> 'ja' };
+SK.init = e=>{ Object.assign(env, e||{}); return SK };
+const esc = s=>env.esc(s), ico = n=>env.ico(n), L = (a,b)=>env.L(a,b);
+const t = k=>{ const v=env.t(k); if(v!=null && v!==k && v!=='') return v; const l=env.lang(); return ((SK.STR[l]||SK.STR.ja)[k]) ?? v ?? k };
+
+/* ---------------- strings ---------------- */
+SK.STR = {
+  ja:{
+    verMain:"オリジナル",
+    verH:"映像バージョン",
+    verAdd:"バージョンを追加",
+    verDel:"このバージョンを削除",
+    verNameJa:"バージョン名 (日本語)",
+    verNameKo:"バージョン名 (韓国語)",
+    verHint:"バージョンごとに動画・歌詞・コール・タイミング(同期)を別々に持ちます。下で編集するのは選んだバージョンだけです。新しいバージョンは今のバージョンをコピーして始まるので、変わった歌詞だけ直し、3段階でタップし直すと後ろの行も一緒にずれて合います。名前を空けておくと動画の種類(MV・ライブ・音源)で表示します。",
+    verFilter:"複数バージョン",
+    instTag:"歌詞なし",
+    instH:"歌詞のない曲 (インスト)",
+    instP:"この曲は歌詞のないインストゥルメンタルです。",
+    fInst:"歌詞のない曲 (インスト)",
+    clipH:"再生する範囲",
+    clipA:"開始",
+    clipB:"終了",
+    clipNowBtn:"今の時間",
+    clipEndPh:"最後まで",
+    clipHint:"長い動画(ライブ配信など)の一部だけを流します。開始から再生し、終了で止まります。空けておくと最初/最後まで。例: 1:02:30。歌詞のタイミングは動画全体での時間のままです。",
+    clipBad:"時間は 1:23 や 1:02:30 の形で入れてください。",
+    captH:"字幕・文字起こしからタイミングを取り込む",
+    captP:"YouTubeの「文字起こしを表示」の内容をコピーして貼り付けるか、字幕ファイル(VTT・SRT・LRC)を読み込みます。入力済みの歌詞と文を照らし合わせ、合う行にだけ時間を入れます。歌詞は変わりません。",
+    captPh:"0:12\n歌詞の1行目\n0:18\n歌詞の2行目",
+    captFile:"字幕ファイルを読み込む",
+    captApply:"タイミングだけ取り込む",
+    captDone:"{m}行のうち{n}行にタイミングを入れました。",
+    captNone:"時間の入った行が見つかりません。",
+    captNoMatch:"歌詞と合う行が見つかりませんでした。字幕が歌詞と同じ言語か確かめてください。",
+    pasteTimed:"タイミング付きの歌詞を{n}行読み込みました(3段階で同期済みになります)。",
+    ytAudio:"音源",
+    ytMV:"MV",
+    ytLive:"ライブ映像",
+    ytVid:"動画",
+    fUnreleased:"未発表曲 (資料がなくクレジットを記載できない)",
+    unrelTag:"未発表",
+    unrelH:"未発表曲",
+    unrelP:"未発表曲のため資料がなく、クレジットを記載できません。ライブで披露された記録のみ載せています。",
+    creditNone:"クレジット未確認",
+    crH:"クレジット",
+    crEdit:"クレジット編集",
+    crJa:"日本語表記",
+    crKo:"韓国語表記",
+    crJaPh:"名前 (複数はカンマ区切り)",
+    crKoPh:"이름",
+    crDone:"閉じる",
+    crFree:"決まった形でないクレジットなので、そのまま編集します。「作詞 名前 / 作曲 名前」の形にすると項目ごとに分けて編集できます。",
+    fCredit:"作詞・作曲",
+    fCreditKo:"作詞・作曲 (韓国語)"
+  },
+  ko:{
+    verMain:"오리지널",
+    verH:"영상 버전",
+    verAdd:"버전 추가",
+    verDel:"이 버전 삭제",
+    verNameJa:"버전 이름 (일본어)",
+    verNameKo:"버전 이름 (한국어)",
+    verHint:"버전마다 영상·가사·콜·타이밍(싱크)을 따로 가져요. 아래에서 편집하는 건 고른 버전뿐이에요. 새 버전은 지금 버전을 복사해서 시작하니 바뀐 가사만 고치고, 3단계에서 다시 탭하면 뒤쪽 줄도 같이 밀려서 맞춰져요. 이름을 비워 두면 영상 종류(MV·라이브·음원)로 표시해요.",
+    verFilter:"여러 버전",
+    instTag:"가사 없음",
+    instH:"가사 없는 곡 (인스트)",
+    instP:"이 곡은 가사가 없는 연주곡이에요.",
+    fInst:"가사 없는 곡 (인스트)",
+    clipH:"재생 구간",
+    clipA:"시작",
+    clipB:"끝",
+    clipNowBtn:"지금 시간",
+    clipEndPh:"끝까지",
+    clipHint:"긴 영상(라이브 방송 등)에서 일부만 재생해요. 시작에서 틀고 끝에서 멈춰요. 비워 두면 처음/끝까지. 예: 1:02:30. 가사 타이밍은 영상 전체 기준 시간 그대로예요.",
+    clipBad:"시간은 1:23이나 1:02:30처럼 넣어 주세요.",
+    captH:"자막·스크립트에서 타이밍 가져오기",
+    captP:"유튜브 '스크립트 표시' 내용을 복사해 붙여넣거나 자막 파일(VTT·SRT·LRC)을 불러와요. 이미 넣은 가사와 문장을 맞춰 보고, 맞는 줄에만 시간을 넣어요. 가사는 바뀌지 않아요.",
+    captPh:"0:12\n가사 첫 줄\n0:18\n가사 둘째 줄",
+    captFile:"자막 파일 불러오기",
+    captApply:"타이밍만 가져오기",
+    captDone:"{m}줄 중 {n}줄에 타이밍을 넣었어요.",
+    captNone:"시간이 붙은 줄을 찾지 못했어요.",
+    captNoMatch:"가사와 맞는 줄을 찾지 못했어요. 자막이 가사와 같은 언어인지 확인해 주세요.",
+    pasteTimed:"타이밍이 붙은 가사 {n}줄을 불러왔어요(3단계에서 싱크된 상태로 시작해요).",
+    ytAudio:"음원",
+    ytMV:"MV",
+    ytLive:"라이브 영상",
+    ytVid:"영상",
+    fUnreleased:"미발표곡 (자료가 없어 크레딧 기재 불가)",
+    unrelTag:"미발표",
+    unrelH:"미발표곡",
+    unrelP:"미발표곡이라 자료가 없어 크레딧을 적을 수 없어요. 라이브에서 부른 기록만 올려 두었어요.",
+    creditNone:"크레딧 미확인",
+    crH:"크레딧",
+    crEdit:"크레딧 수정",
+    crJa:"일본어 표기",
+    crKo:"한국어 표기",
+    crJaPh:"이름 (여러 명은 쉼표로 구분)",
+    crKoPh:"이름",
+    crDone:"닫기",
+    crFree:"정해진 형식이 아닌 크레딧이라 그대로 수정해요. 「作詞 이름 / 作曲 이름」 형식으로 쓰면 항목별로 나눠 수정할 수 있어요.",
+    fCredit:"작사·작곡",
+    fCreditKo:"작사·작곡 (한국어)"
+  }
+};
+SK.mergeStrings = T=>{ ['ja','ko'].forEach(l=>{ T[l]=T[l]||{}; Object.keys(SK.STR[l]).forEach(k=>{ if(T[l][k]==null) T[l][k]=SK.STR[l][k] }) }); return T };
+
+/* ---------------- video types ---------------- */
+SK.YT_TYPES = [['audio','ytAudio'],['mv','ytMV'],['live','ytLive']];
+SK.ytLabel = ty=>{ const x=SK.YT_TYPES.find(y=>y[0]===ty); return x ? t(x[1]) : '' };
+SK.normType = ty=>SK.YT_TYPES.some(x=>x[0]===ty) ? ty : '';
+
+/* ---------------- play range ---------------- */
+SK.parseClock = v=>{ v=String(v==null?'':v).trim().replace(/[：]/g,':'); if(!v) return null;
+  const p=v.split(':').map(x=>x.trim()); if(p.some(x=>x===''||isNaN(+x))) return null;
+  const n=p.reduce((acc,x)=>acc*60+ +x, 0); return n>=0 ? Math.round(n*10)/10 : null };
+SK.clipOf = s=>{ const c=s&&s.clip; if(!c) return null; const a=c.a!=null?+c.a:null, b=c.b!=null?+c.b:null; return (a!=null||b!=null) ? {a:a||0, b:b!=null&&b>(a||0)?b:null} : null };
+SK.fmtClock = x=>{ if(x==null) return ''; const h=Math.floor(x/3600), m=Math.floor(x%3600/60), r=x-h*3600-m*60; const ss=(r<10?'0':'')+(Math.round(r*10)/10).toFixed(r%1?1:0); return h ? h+':'+(m<10?'0':'')+m+':'+ss : m+':'+ss };
+// a link with ?t=1h2m3s / &start=… / &end=… fills the range when none is set yet
+SK.urlClip = s=>{
+  if(s.clip) return; let u; try{ u=new URL(s.yt) }catch(e){ return }
+  const sec = v=>{ if(!v) return null; if(/^\d+(\.\d+)?$/.test(v)) return +v; const m=v.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/); return m&&m[0] ? (+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0) : null };
+  const a=sec(u.searchParams.get('t')||u.searchParams.get('start')), b=sec(u.searchParams.get('end'));
+  if(a||b){ s.clip={}; if(a) s.clip.a=a; if(b) s.clip.b=b }
+};
+// set one end from what was typed: returns false when it can't be read
+SK.setClip = (s, k, raw)=>{ raw=String(raw||'').trim(); const v=SK.parseClock(raw); if(raw && v==null) return false;
+  s.clip=Object.assign({}, s.clip); if(v==null||(k==='a'&&v===0)) delete s.clip[k]; else s.clip[k]=v;
+  if(s.clip.a==null && s.clip.b==null) delete s.clip; return true };
+
+/* ---------------- versions ----------------
+   s.vers = [{id, ja, ko, yt, ytType, clip, lines:[…]}]; s.verMain = {ja, ko} names the original.
+   The version on screen is swapped into s.yt / s.ytType / s.clip / s.lines (s._ver = which one, s._main = the original),
+   so the player, the viewer and every editing step work unchanged. canonSong() swaps back: call it before saving. */
+SK.newId = p=>p+Math.random().toString(36).slice(2,8);
+SK.cloneLines = ls=>JSON.parse(JSON.stringify(ls||[]));
+SK.setVer = (s, id)=>{
+  id = id||''; const cur = s._ver||''; if(cur===id) return;
+  const src = id ? (s.vers||[]).find(v=>v.id===id) : s._main;
+  if(!src) return;
+  const snap = {yt:s.yt||'', ytType:s.ytType||'', clip:s.clip?Object.assign({},s.clip):null, lines:s.lines};
+  if(cur){ const v=(s.vers||[]).find(v=>v.id===cur); if(v){ Object.assign(v, snap); delete v.ts } } else s._main = snap;
+  s.yt = src.yt||''; s.ytType = src.ytType||''; if(src.clip) s.clip = Object.assign({}, src.clip); else delete s.clip;
+  s.lines = Array.isArray(src.lines) ? src.lines : [];
+  if(id) s._ver = id; else { delete s._ver; delete s._main }
+};
+SK.canonSong = s=>{ if(!s._ver && !s._main) return s; const c=JSON.parse(JSON.stringify(s)); SK.setVer(c, ''); delete c._ver; delete c._main; return c };
+SK.canonSongs = list=>list.map(SK.canonSong);
+SK.addVersion = s=>{ s.vers=s.vers||[]; const nv={id:SK.newId('v'), ja:'', ko:'', yt:'', ytType:'', lines:SK.cloneLines(s.lines)}; s.vers.push(nv); SK.setVer(s, nv.id); return nv };   // a copy of the version on screen
+SK.removeVersion = s=>{ if(!s._ver) return; const id=s._ver; SK.setVer(s, ''); s.vers=s.vers.filter(x=>x.id!==id); if(!s.vers.length) delete s.vers };
+// stored data → current shape. normLines(lines) is the site's own line normalizer (optional). Old {ts:{lineId:sec}} versions become full copies.
+SK.migrateVers = (s, normLines)=>{
+  if(!Array.isArray(s.vers) || !s.vers.length){ delete s.vers; return s }
+  s.vers.forEach(v=>{
+    v.ytType = SK.normType(v.ytType);
+    if(!Array.isArray(v.lines)){ const ts=v.ts||{}; v.lines = SK.cloneLines(s.lines).map(l=>Object.assign(l, {t: l.id&&ts[l.id]!=null ? ts[l.id] : null})) }
+    else if(normLines) v.lines = normLines(v.lines);
+    delete v.ts;
+  });
+  return s;
+};
+SK.hasVers = s=>!!(s.vers&&s.vers.length);
+SK.verIds = s=>['', ...(s.vers||[]).map(v=>v.id)];
+SK.verVid = (s, id)=>{ const cur=s._ver||''; if(id===cur) return {yt:s.yt, ytType:s.ytType}; if(!id) return s._main||{}; return (s.vers||[]).find(v=>v.id===id)||{} };
+SK.verOwn = (s, id)=>{ const m = id ? (s.vers||[]).find(v=>v.id===id)||{} : s.verMain||{}; return L(m.ja,m.ko) };
+// a version is called by its own name, else by its video type (MV / ライブ / 音源), else オリジナル / Ver.N
+SK.verName = (s, id)=>SK.verOwn(s,id) || SK.ytLabel(SK.verVid(s,id).ytType) || (id ? 'Ver.'+((s.vers||[]).findIndex(v=>v.id===id)+2) : t('verMain'));
+SK.setVerName = (s, k, val)=>{ if(s._ver){ const v=(s.vers||[]).find(x=>x.id===s._ver); if(v) v[k]=val } else { s.verMain=Object.assign({ja:'',ko:''}, s.verMain, {[k]:val}); if(!s.verMain.ja&&!s.verMain.ko) delete s.verMain } };
+
+/* ---------------- timed text ---------------- */
+// "<00:12.34> word <00:12.80> word" (word-by-word LRC) → "word word"; between Japanese / Korean characters no space is left
+const RX_WT=/\s*<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>\s*/g, RX_CJK=/[぀-ヿ㐀-鿿가-힣ｦ-ﾟ　-〿！-｠]/;
+SK.stripWordTags = x=>{
+  x=String(x||''); if(!RX_WT.test(x)){ RX_WT.lastIndex=0; return x.trim() } RX_WT.lastIndex=0;
+  const parts=x.split(RX_WT).filter(p=>p!=='');
+  return parts.reduce((acc,p)=>!acc ? p : acc + (RX_CJK.test(acc.slice(-1)) && RX_CJK.test(p[0]) ? '' : ' ') + p, '').replace(/\s+/g,' ').trim();
+};
+SK.parseLRC = txt=>{
+  const out=[];
+  String(txt||'').split(/\r?\n/).forEach(line=>{
+    const tags=[...line.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
+    const text=SK.stripWordTags(line.replace(/\[[^\]]*\]/g,''));
+    if(!tags.length || !text) return;
+    tags.forEach(m=>out.push({t:Math.round((+m[1]*60 + parseFloat(m[2].replace(':','.')))*10)/10, text}));
+  });
+  return out.sort((a,b)=>a.t-b.t);
+};
+SK.parseSRT = txt=>{
+  const out=[];
+  String(txt||'').replace(/\r/g,'').split(/\n\s*\n/).forEach(block=>{
+    const ls=block.split('\n').map(x=>x.trim()).filter(Boolean);
+    const k=ls.findIndex(x=>/-->/.test(x)); if(k<0) return;
+    const m=ls[k].match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)/); if(!m) return;   // SRT 00:00:12,340 / VTT 00:12.340
+    const text=ls.slice(k+1).join(' ').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').replace(/^[♪♫\s]+|[♪♫\s]+$/g,'').replace(/\s+/g,' ').trim(); if(!text) return;
+    const tt=Math.round(((+m[1]||0)*3600 + +m[2]*60 + +m[3] + +('0.'+m[4]))*10)/10;
+    if(out.length && out[out.length-1].text===text) return;   // auto captions repeat the line they roll over
+    out.push({t:tt, text});
+  });
+  return out;
+};
+SK.parseTranscript = txt=>{
+  const ls=String(txt||'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean), out=[];
+  const T1=/^(\d{1,2}(?::\d{2}){1,2})$/, T2=/^(\d{1,2}(?::\d{2}){1,2})\s+(.+)$/, SPOKEN=/^(\d+\s*(秒|分|時間|초|분|시간|seconds?|minutes?|hours?)[\s,、]*)+$/i;
+  const sec=v=>v.split(':').reduce((a,x)=>a*60+ +x,0);
+  for(let i=0;i<ls.length;i++){
+    let m=ls[i].match(T2);
+    if(m){ out.push({t:sec(m[1]), text:m[2]}); continue }
+    m=ls[i].match(T1);
+    if(m){ let j=i+1; while(j<ls.length && SPOKEN.test(ls[j])) j++;
+      if(j<ls.length && !T1.test(ls[j])){ out.push({t:sec(m[1]), text:ls[j]}); i=j } }
+  }
+  // a transcript needs most of its lines timed; otherwise it is plain lyrics
+  return out.length>=2 && out.length*2>=ls.length*0.6 ? out.map(x=>({t:x.t, text:SK.stripWordTags(x.text.replace(/^[♪♫\s]+|[♪♫\s]+$/g,''))})).filter(x=>x.text) : [];
+};
+SK.parseTimed = txt=>{
+  txt=String(txt||'');
+  if(/-->/.test(txt)) return SK.parseSRT(txt);
+  if(/\[\d+:\d+(?:[.:]\d+)?\]/.test(txt)) return SK.parseLRC(txt);
+  return SK.parseTranscript(txt);
+};
+SK.plainLyrics = txt=>String(txt||'').split(/\r?\n/).map(x=>SK.stripWordTags(x.replace(/\[[^\]]*\]/g,''))).filter(Boolean).join('\n');
+
+/* ---------------- captions → lyric lines ---------------- */
+const normCue = x=>String(x||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
+function cueSim(a, b){
+  if(!a||!b) return 0; if(a===b) return 1; if(a.includes(b)||b.includes(a)) return Math.min(a.length,b.length)/Math.max(a.length,b.length)*0.5+0.5;
+  if(a.length<2||b.length<2) return 0;
+  const bg=x=>{ const m=new Map(); for(let i=0;i<x.length-1;i++){ const k=x.slice(i,i+2); m.set(k,(m.get(k)||0)+1) } return m };
+  const A=bg(a), B=bg(b); let hit=0; A.forEach((n,k)=>{ hit+=Math.min(n,B.get(k)||0) });
+  return 2*hit/((a.length-1)+(b.length-1));
+}
+// each lyric line takes the time of the next cue that reads like it; nothing alike but the same count → in order
+SK.matchCues = (lines, cues)=>{
+  const cs = cues.map(c=>({t:c.t, k:normCue(c.text)})).filter(c=>c.k);
+  const lyr = lines.filter(l=>l.kind==='lyric' && l.ly);
+  let j=0, n=0;
+  lyr.forEach(l=>{
+    const k=normCue(l.ly); let best=-1, bs=0;
+    for(let x=j; x<Math.min(cs.length, j+12); x++){ const sc=cueSim(k, cs[x].k); if(sc>bs+0.001){ bs=sc; best=x } if(sc>=0.98) break }
+    if(best>=0 && bs>=0.45){ l.t=Math.round(cs[best].t*10)/10; j=best+1; n++ }
+  });
+  if(!n && cs.length===lyr.length){ lyr.forEach((l,i)=>{ l.t=Math.round(cs[i].t*10)/10 }); n=lyr.length }
+  return {n, of:lyr.length};
+};
+
+/* ---------------- clock ----------------
+   The embedded player reports its position only now and then (~0.25s on a PC, up to ~1s on phones or busy pages).
+   Between reports we run our own clock; a report nudges it (or replaces it after a seek or stall), and the time shown
+   never steps back by a small amount, so the clock and the highlight move smoothly.
+   const yc = SongKit.ytClock();   media.now(): return yc.now(player, isNico)   media.seek(t): player.seekTo(t); yc.anchor(t) */
+SK.ytClock = ()=>{
+  const st = {v:-1, base:0, at:0, out:0, pl:false, seekAt:0};
+  return {
+    anchor(x){ st.v=-1; st.base=x; st.at=performance.now(); st.out=x; st.seekAt=st.at },
+    now(player, nico){
+      const v=player.getCurrentTime()||0, pn=performance.now(), pl=player.getPlayerState()===1;
+      if(!pl || !st.pl){ st.pl=pl; st.v=v; st.base=v; st.at=pn; st.out=v; return v }   // paused, or just started
+      const rate = player.getPlaybackRate ? (player.getPlaybackRate()||1) : 1;
+      let est = st.base + (pn-st.at)/1000*rate;
+      const stale = pn-st.seekAt < 1500 && Math.abs(v-est) > 0.45;   // the player still reports where it was before our seek
+      if(v!==st.v && !stale){
+        st.v=v;
+        if(Math.abs(v-est) > 0.45){ st.base=v; st.at=pn; est=v }      // seek / stall elsewhere: follow it
+        else { st.base=est+(v-est)*0.3; st.at=pn; est=st.base }        // small drift: ease toward it
+      }
+      const ahead = nico ? 2.5 : 2;
+      if(st.v>=0 && est-st.v > ahead) est = st.v+ahead;               // no report for a long while: don't run off
+      if(est < st.out && st.out-est < 0.45) est = st.out;              // never tick backwards a little
+      st.out = est; return est;
+    }
+  };
+};
+
+/* ---------------- sync helpers ---------------- */
+// timed rows of a list in written order; a row whose time goes backwards is left out (it can't make the highlight jump)
+const listCache = new WeakMap();
+SK.timesOf = list=>{
+  let c=listCache.get(list);
+  if(!c){ let hi=-Infinity; c=[...list.querySelectorAll('[data-t]')].map(el=>({t:+el.dataset.t, el})).filter(x=>{ if(isNaN(x.t)||x.t<hi) return false; hi=x.t; return true }); listCache.set(list,c) }
+  return c;
+};
+SK.forgetList = list=>listCache.delete(list);
+
+/* ---------------- input ----------------
+   installTapKeys({active:()=>bool, onTap}) — while active (sync step on a computer), Space taps: also when a play/tap
+   button still has focus from a mouse click (it would have "clicked" it — the pause that looked like a freeze), only
+   once while held down, and never while typing in a field. Clicking the video hands the keyboard back to the page. */
+SK.installTapKeys = o=>{
+  const on = e=>{ if(!o.active() || e.code!=='Space') return false; const tag=(e.target.tagName||'').toLowerCase(); return !(tag==='input'||tag==='textarea'||tag==='select'||e.target.isContentEditable) };
+  document.addEventListener('keydown', e=>{ if(!on(e)) return; e.preventDefault(); if(!e.repeat) o.onTap() });
+  document.addEventListener('keyup', e=>{ if(on(e)) e.preventDefault() });
+  window.addEventListener('blur', ()=>setTimeout(()=>{ const a=document.activeElement; if(a && a.tagName==='IFRAME' && o.active()){ a.blur(); window.focus() } }, 0));
+  return on;
+};
+/* installScrollIntent({box:'.lyr-scroll', inLyrics:el=>bool, onUser, isTapKey}) — calls onUser() when the viewer scrolls the
+   lyrics by hand (wheel, touch, keys, scrollbar, momentum), and not for the page's own auto-scroll — even when a busy
+   computer delivers that animation's last scroll events late. */
+SK.installScrollIntent = o=>{
+  const box = o.box||'.lyr-scroll', inL = o.inLyrics || (el=>el && el.closest && el.closest(box));
+  let fingerAt=0, barDrag=false;
+  document.addEventListener('touchmove', e=>{ if(inL(e.target)) o.onUser() }, {passive:true});
+  document.addEventListener('wheel', e=>{ if(inL(e.target)) o.onUser() }, {passive:true});
+  document.addEventListener('touchend', e=>{ if(inL(e.target)) fingerAt=performance.now() }, {passive:true});
+  document.addEventListener('pointerdown', e=>{ const tg=e.target; if(tg && tg.matches && tg.matches(box)) barDrag=true }, {passive:true});
+  window.addEventListener('pointerup', ()=>{ barDrag=false }, {passive:true});
+  document.addEventListener('scroll', e=>{ const tg=e.target; if(tg && tg.matches && tg.matches(box) && (barDrag || performance.now()-fingerAt < 1200)) o.onUser() }, {passive:true, capture:true});
+  window.addEventListener('keydown', e=>{
+    if(!/^(Arrow|Page|Home|End| )/.test(e.key)) return;
+    const tag=(e.target.tagName||'').toLowerCase();
+    if(tag==='input'||tag==='textarea'||tag==='select'||tag==='button'||(o.isTapKey && o.isTapKey(e))) return;
+    o.onUser();
+  }, {passive:true});
+};
+
+/* ---------------- saving ----------------
+   draftWriter({write, playing}) — write() stores the whole draft (slow on long data); call .soon() after each edit.
+   It writes ~0.4s after editing pauses; while playing() it waits for a pause (at most ~20s). Leaving the page writes at once. */
+SK.draftWriter = o=>{
+  let timer=0, last=Date.now();
+  const w = {
+    get pending(){ return !!timer },
+    soon(){ clearTimeout(timer); timer=setTimeout(()=>{ if(o.playing && o.playing() && Date.now()-last<20000) return w.soon(); w.flush() }, o.playing&&o.playing()?2500:400) },
+    flush(){ clearTimeout(timer); timer=0; last=Date.now(); o.write() },
+    cancel(){ clearTimeout(timer); timer=0 },
+    paused(){ if(timer) setTimeout(()=>{ if(timer && !(o.playing&&o.playing())) w.flush() }, 300) }   // call when playback stops
+  };
+  window.addEventListener('pagehide', ()=>{ if(timer) w.flush() });
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden && timer) w.flush() });
+  return w;
+};
+
+/* ---------------- UI pieces (HTML strings; actions are data-act / data-sf for the site's own handlers) ---------------- */
+// version buttons: song page (edit=false) or editor (edit=true, with "add")
+SK.verChips = (s, edit)=>{
+  if(!SK.hasVers(s) && !edit) return '';
+  const cur = s._ver||'';
+  return `<div class="ver-chips" role="group" aria-label="${esc(t('verH'))}">${SK.verIds(s).map(id=>{
+      const ty = SK.ytLabel(SK.verVid(s,id).ytType), own = SK.verOwn(s,id);
+      return `<button type="button" data-act="verSel" data-v="${esc(id)}" aria-pressed="${id===cur}">${esc(SK.verName(s,id))}${own&&ty?`<small>${esc(ty)}</small>`:''}</button>` }).join('')}
+    ${edit?`<button type="button" class="ver-add" data-act="verAdd">${ico('add')} ${t('verAdd')}</button>`:''}</div>`;
+};
+// editor box: version buttons + name fields + delete
+SK.verBox = s=>{
+  const v = s._ver ? (s.vers||[]).find(x=>x.id===s._ver)||{} : (s.verMain||{});
+  return `<div class="ver-box"><div class="cr-top"><h4>${ico('smart_display')} ${t('verH')}</h4></div>
+    ${SK.verChips(s, true)}
+    <div class="fgrid ver-names">
+      <label class="f"><span>${t('verNameJa')}</span><input data-sf="verJa" value="${esc(v.ja||'')}" placeholder="${esc(s._ver?'Live ver. / Acoustic ver.':t('verMain'))}"></label>
+      <label class="f"><span>${t('verNameKo')}</span><input data-sf="verKo" value="${esc(v.ko||'')}" placeholder="${esc(s._ver?'라이브 버전':'오리지널')}"></label>
+    </div>
+    <p class="hint">${t('verHint')}</p>
+    ${s._ver?`<div class="ed-actions"><button type="button" class="btn ghost sm danger" data-act="verDel">${ico('delete')} ${t('verDel')}</button></div>`:''}
+  </div>`;
+};
+// song list card: one badge per version (type colour + name)
+SK.verLine = s=>`<span class="ver-line" role="list" aria-label="${esc(t('verH'))}">${SK.verIds(s).map(id=>{ const ty=SK.verVid(s,id).ytType, own=SK.verOwn(s,id), lb=SK.ytLabel(ty);
+  return `<span role="listitem" class="yt-badge yt-${lb?ty:'vid'}">${id?'':ico('smart_display')}${esc(own ? (lb?lb+' · ':'')+own : SK.verName(s,id))}</span>` }).join('')}</span>`;
+// the type select (three types; an unset one shows "—")
+SK.typeSelect = (s, id)=>`<select ${id?`id="${id}"`:''} data-sf="ytType">${SK.ytLabel(s.ytType)?'':`<option value="" selected disabled hidden>—</option>`}${SK.YT_TYPES.map(([v,k])=>`<option value="${v}" ${s.ytType===v?'selected':''}>${t(k)}</option>`).join('')}</select>`;
+// play range fields (read them on 'change' with SongKit.setClip)
+SK.clipFields = s=>{
+  const c=s.clip||{};
+  return `<div class="clip-box"><span class="clip-h">${ico('content_cut')} ${t('clipH')}</span>
+    <div class="clip-row">
+      <label class="f"><span>${t('clipA')}</span><span class="row2"><input data-sf="clipA" value="${esc(SK.fmtClock(c.a))}" placeholder="0:00" inputmode="decimal"><button type="button" class="btn sm ghost" data-act="clipNow" data-v="a">${t('clipNowBtn')}</button></span></label>
+      <label class="f"><span>${t('clipB')}</span><span class="row2"><input data-sf="clipB" value="${esc(SK.fmtClock(c.b))}" placeholder="${esc(t('clipEndPh'))}" inputmode="decimal"><button type="button" class="btn sm ghost" data-act="clipNow" data-v="b">${t('clipNowBtn')}</button></span></label>
+    </div>
+    <p class="hint">${t('clipHint')}</p>
+  </div>`;
+};
+SK.clipError = el=>{ const box=el.closest('.clip-box'), msg=box&&box.querySelector('.errmsg'); if(box && !msg) box.insertAdjacentHTML('beforeend', `<p class="errmsg" role="alert">${t('clipBad')}</p>`); el.setAttribute('aria-invalid','true') };
+SK.clipOk = el=>{ const box=el.closest('.clip-box'), msg=box&&box.querySelector('.errmsg'); if(msg) msg.remove(); el.removeAttribute('aria-invalid') };
+SK.clipNote = s=>{ const c=SK.clipOf(s); return c ? `<span class="clip-note" title="${esc(t('clipH'))}">${ico('content_cut')} ${SK.fmtClock(c.a)} – ${c.b!=null?SK.fmtClock(c.b):''}</span>` : '' };
+// instrumental / unreleased notes for the song page, the checkbox for the editor
+SK.instBox = s=>s.inst ? `<div class="unrel-box inst-box" role="note"><b>${ico('music_note')} ${t('instH')}</b><p>${t('instP')}</p></div>` : '';
+SK.instCheck = s=>`<label class="chk wide"><input type="checkbox" data-sf="inst" ${s.inst?'checked':''}> ${t('fInst')}</label>`;
+SK.unrelBox = s=>s.unreleased ? `<div class="unrel-box" role="note"><b>${ico('lock')} ${t('unrelH')}</b><p>${t('unrelP')}</p></div>` : '';
+SK.unrelTag = ()=>`<span class="unrel-tag">${ico('lock')} ${t('unrelH')}</span>`;
+// step-3 box: timings from captions / a transcript (state: {open, text, msg, err})
+SK.captBox = st=>`<details class="bulk capt" ${st.open?'open':''}><summary data-act="captToggle">${ico('subtitles')} ${t('captH')}</summary>
+      <p class="hint">${t('captP')}</p>
+      <textarea id="capt-src" rows="5" placeholder="${esc(t('captPh'))}">${esc(st.text||'')}</textarea>
+      <div class="ed-actions"><label class="filebtn">${ico('upload_file')}<span>${t('captFile')}</span><input type="file" accept=".vtt,.srt,.lrc,.txt,text/vtt,text/plain" id="captfile"></label>
+        <button type="button" class="btn sm" data-act="captApply" ${st.text&&st.text.trim()?'':'disabled'}>${t('captApply')}</button></div>
+      ${st.msg?`<p class="${st.err?'errmsg':'okmsg'}" role="status">${esc(st.msg)}</p>`:''}
+    </details>`;
+// apply the box's text to the lines on screen: returns the message to show
+SK.captApply = (lines, text)=>{ const cues=SK.parseTimed(text||''); if(!cues.length) return {err:true, msg:t('captNone')};
+  const r=SK.matchCues(lines, cues); return r.n ? {err:false, n:r.n, msg:t('captDone').replace('{n}', r.n).replace('{m}', r.of)} : {err:true, msg:t('captNoMatch')} };
+
+/* ---------------- credits (作詞 · 作曲 · 編曲) ---------------- */
+const CR_ROLES = [['lyr','作詞','작사'],['comp','作曲','작곡'],['arr','編曲','편곡']];
+const CR_KEY = {作詞:'lyr',作曲:'comp',編曲:'arr',작사:'lyr',작곡:'comp',편곡:'arr'};
+SK.crParse = str=>{
+  const out={lyr:[],comp:[],arr:[],ok:true}; if(!str) return out;
+  String(str).split(/\s+\/\s+/).forEach(part=>{
+    const m=part.trim().match(/^((?:作詞|作曲|編曲|작사|작곡|편곡)(?:\s*[・·,、]\s*(?:作詞|作曲|編曲|작사|작곡|편곡))*)\s*[:：]?\s*(.*)$/);
+    if(!m||!m[2]){ out.ok=false; return }
+    const names=m[2].split(/\s*[,、，]\s*|・/).map(x=>x.trim()).filter(Boolean);
+    m[1].match(/作詞|作曲|編曲|작사|작곡|편곡/g).forEach(r=>{ out[CR_KEY[r]]=names.slice() });
+  });
+  return out;
+};
+SK.crFormat = (c, lang)=>{
+  const ja=lang!=='ko', parts=[];
+  CR_ROLES.forEach(([k,lj,lk])=>{ const v=(c[k]||[]).filter(Boolean); if(!v.length) return;
+    const last=parts[parts.length-1];
+    if(last && last.v.join('\u0000')===v.join('\u0000')) last.l+=(ja?'・':'·')+(ja?lj:lk); else parts.push({l:ja?lj:lk, v}) });
+  return parts.map(x=>x.l+' '+x.v.join(ja?'・':', ')).join(' / ');
+};
+const crNames = v=>String(v||'').split(/\s*[,、，]\s*|・/).map(x=>x.trim()).filter(Boolean);
+SK.crForm = (s, inline)=>{
+  const ja=SK.crParse(s.credit), ko=SK.crParse(s.creditKo), ok=ja.ok&&ko.ok, kr=env.lang()==='ko';
+  const rows = CR_ROLES.map(([k,lj,lk])=>`<div class="cr-row"><b>${kr?lk:lj}</b>
+      <input data-cr="${k}" data-crl="ja" value="${esc((ja[k]||[]).join(', '))}" placeholder="${esc(t('crJaPh'))}" aria-label="${esc(lj)} (ja)" ${s.unreleased?'disabled':''}>
+      <input data-cr="${k}" data-crl="ko" value="${esc((ko[k]||[]).join(', '))}" placeholder="${esc((ja[k]||[]).join(', ')||t('crKoPh'))}" aria-label="${esc(lk)} (ko)" ${s.unreleased?'disabled':''}></div>`).join('');
+  return `<div class="cr-form ${inline?'inline':''}" id="cr-form">
+    <div class="cr-top"><h4>${ico('edit_note')} ${t('crH')}</h4><label class="chk"><input type="checkbox" data-sf="unreleased" data-crflag="1" ${s.unreleased?'checked':''}> ${t('fUnreleased')}</label></div>
+    ${ok?`<div class="cr-grid"><span></span><small>${t('crJa')}</small><small>${t('crKo')}</small>${rows}</div>`
+       :`<p class="hint">${t('crFree')}</p><label class="f wide"><span>${t('fCredit')}</span><input data-sf="credit" value="${esc(s.credit||'')}"></label><label class="f wide"><span>${t('fCreditKo')}</span><input data-sf="creditKo" value="${esc(s.creditKo||'')}"></label>`}
+    <p class="cr-prev" id="cr-prev">${s.unreleased?esc(t('unrelP')):esc(L(s.credit,s.creditKo)||t('creditNone'))}</p>
+    ${inline?`<div class="ed-actions"><button type="button" class="btn sm" data-act="crClose">${t('crDone')}</button></div>`:''}
+  </div>`;
+};
+// on input in a [data-cr] field: rebuild s.credit / s.creditKo from the grid (empty Korean names copy the Japanese)
+SK.crSync = (box, s)=>{
+  if(!s||!box) return;
+  const c={ja:{},ko:{}};
+  box.querySelectorAll('[data-cr]').forEach(i=>{ c[i.dataset.crl][i.dataset.cr]=crNames(i.value) });
+  CR_ROLES.forEach(([k])=>{ if(!c.ko[k].length) c.ko[k]=c.ja[k].slice() });
+  s.credit=SK.crFormat(c.ja,'ja'); s.creditKo=SK.crFormat(c.ko,'ko');
+  const pv=box.querySelector('#cr-prev'); if(pv) pv.textContent=L(s.credit,s.creditKo)||t('creditNone');
+  box.querySelectorAll('[data-crl="ko"]').forEach(i=>{ i.placeholder=c.ja[i.dataset.cr].join(', ')||t('crKoPh') });
+};
+
+/* ---------------- diagnostics (?debug=1 turns on, ?debug=0 off; remembered per browser) ---------------- */
+SK.debugOn = (()=>{ try{ const q=new URLSearchParams(location.search).get('debug'); if(q==='1') localStorage.setItem('fan-debug','1'); if(q==='0') localStorage.removeItem('fan-debug'); return !!localStorage.getItem('fan-debug') }catch(e){ return false } })();
+let dbgEl=null; const dbgRep={v:-1, at:0, gap:0, maxGap:0}, dbgFr={at:0, worst:0};
+// info: {source, player, now, running, run, followPaused (ms), autoScroll}
+SK.debugBox = info=>{
+  if(!SK.debugOn) return;
+  if(!dbgEl){ dbgEl=document.createElement('pre'); dbgEl.className='dbg-box'; document.body.appendChild(dbgEl) }
+  const pn=performance.now(); let raw='-', st='-';
+  if(info.player){ try{ raw=info.player.getCurrentTime(); st=info.player.getPlayerState() }catch(e){ raw='ERR' } if(raw!==dbgRep.v){ if(dbgRep.at){ dbgRep.gap=pn-dbgRep.at; dbgRep.maxGap=Math.max(dbgRep.maxGap,dbgRep.gap) } dbgRep.v=raw; dbgRep.at=pn } }
+  const fr=dbgFr.at?pn-dbgFr.at:0; dbgFr.at=pn; dbgFr.worst=Math.max(dbgFr.worst*0.995, fr);
+  const pause=info.followPaused||0;
+  dbgEl.textContent=[
+    'source  '+info.source,
+    'state   '+st+'  running '+info.running+'  run '+info.run,
+    'shown   '+(+info.now).toFixed(2)+'  player '+(typeof raw==='number'?raw.toFixed(2):raw),
+    'report  every '+Math.round(dbgRep.gap)+'ms (max '+Math.round(dbgRep.maxGap)+')  age '+Math.round(dbgRep.at?pn-dbgRep.at:0)+'ms',
+    'frame   '+Math.round(fr)+'ms (slow '+Math.round(dbgFr.worst)+')',
+    'follow  '+(info.autoScroll?(pause>0?'paused '+(pause/1000).toFixed(1)+'s (hand scroll)':'on'):'off'),
+  ].join('\n');
+};
+return SK;
+})();
+const SK = SongKit.init({esc, ico:n=>ico(n), t, L, lang:()=>S.lang}); SK.mergeStrings(T);
 const view = ()=>S.draft || DATA;
 const songById = id=>view().songs.find(s=>s.id===id);
 
@@ -362,27 +829,25 @@ async function mountPlayer(song){
     return;
   }
   const me = S.player = new YT.Player(el, {videoId:vid, width:'100%', height:'100%',
-    playerVars:{playsinline:1, rel:0, modestbranding:1},
+    playerVars:Object.assign({playsinline:1, rel:0, modestbranding:1}, parseRoute().view==='edit'?{disablekb:1}:{}, SK.clipOf(song)&&SK.clipOf(song).a?{start:Math.floor(SK.clipOf(song).a)}:{}),
     events:{ onReady:()=>{ if(S.player===me){ S.playerReady=true; updatePlayer(true) } }, onStateChange:()=>updatePlayer(true) }});
 }
-const ytT = {v:-1, at:0};
+const yc = SK.ytClock();   // smooth player clock (songkit)
 const LEAD = 0.3; // light a line up this many seconds early: it then *looks* on time
 const media = {
   get yt(){ return !!(S.player && S.playerReady) },
   now(){
     if(this.yt){ try{
-      // YouTube only updates its time every ~0.1-0.25s: fill the gaps ourselves while playing
-      const v=S.player.getCurrentTime()||0, pn=performance.now(), pl=S.player.getPlayerState()===1;
-      if(v!==ytT.v || !pl){ ytT.v=v; ytT.at=pn; return v }
-      return v + Math.min(S.player.nico?1.5:0.5, (pn-ytT.at)/1000*(S.player.getPlaybackRate?S.player.getPlaybackRate()||1:1));
+      return yc.now(S.player, S.player.nico);
     }catch(e){} }
     return clock.now();
   },
   get running(){ if(this.yt){ try{ return S.player.getPlayerState()===1 }catch(e){ return false } } return clock.running },
-  play(){ if(this.yt) S.player.playVideo(); else clock.start(); updatePlayer(true) },
+  play(){ const c=SK.clipOf(S.clipSong); if(c){ const n=this.now(); if(n < c.a-0.5 || (c.b!=null && n >= c.b-0.2)) this.seek(c.a) }
+    if(this.yt) S.player.playVideo(); else clock.start(); updatePlayer(true) },
   pause(){ if(this.yt) S.player.pauseVideo(); else clock.stop(); updatePlayer(true) },
   toggle(){ this.running?this.pause():this.play() },
-  seek(t){ t=Math.max(0,t); if(this.yt) S.player.seekTo(t,true); else clock.seek(t); lastActive=''; updatePlayer(true) }
+  seek(t){ t=Math.max(0,t); if(this.yt){ S.player.seekTo(t,true); yc.anchor(t) } else clock.seek(t); lastActive++; updatePlayer(true) }
 };
 
 /* ================= routing & render ================= */
@@ -406,6 +871,7 @@ function render(keep){
   if(r.view==='song'||r.view==='edit'){ song=songById(r.id); if(!song){ location.hash='chant'; return } }
   const editing = r.view==='edit' && S.owner;
   if(editing) song = curSong();
+  S.clipSong = song;
   const key = [r.view, r.id||'', song?(ytId(song.yt)||nicoId(song.yt)||''):'', editing?'e':''].join('|');
   const y = window.scrollY; let rebuilt = false;
   if(key!==S.renderedKey || !document.getElementById('pane')){
@@ -439,8 +905,8 @@ function render(keep){
   syncFab();
   if(editing && S.reqMsg && S.step===4 && !document.getElementById('rq-applied')){ const p=document.querySelector('.ed-panel h3'); if(p) p.insertAdjacentHTML('afterend', `<p class="okmsg" id="rq-applied">${esc(S.reqMsg)}</p>`) }
 }
-const YT_TYPES=[['','ytNone'],['mv','ytMV'],['live','ytLive'],['audio','ytAudio'],['other','ytOther']];
-const ytBadge = s=>s.ytType && hasVid(s.yt) ? `<span class="yt-badge yt-${s.ytType}">${esc(t(YT_TYPES.find(x=>x[0]===s.ytType)[1]))}</span>` : '';
+const YT_TYPES=SK.YT_TYPES, ytLabel=SK.ytLabel;
+const ytBadge = s=>s.ytType && hasVid(s.yt) ? `<span class="yt-badge yt-${s.ytType}">${esc(ytLabel(s.ytType))}</span>` : '';
 function videoBox(song){
   const vid=hasVid(song.yt);
   if(vid) return `<div class="video-frame">${ytBadge(song)}<div id="ytplayer"></div><button type="button" class="vf-expand" data-act="miniVid" aria-label="${t('miniOff')}">${ico('arrow_upward')}</button></div>`;
@@ -493,7 +959,7 @@ function sideInner(r){
     ${DEBUTS.map(x=>`<div class="dday debut"><small>${esc(L(x.ja,x.ko))}</small><b id="side-debut-${x.id}">${debutDays(x.d)}${t('debutUnit')}</b></div>`).join('')}
     ${S.owner?`<button type="button" class="btn ${S.editMode?'':'ghost'} sm" data-act="editmode">${S.editMode?t('ownerOff'):'✎ '+t('ownerOn')}</button>`:''}`;
 }
-const pack = d=>JSON.stringify([d.songs, d.cheers||[]]);
+const pack = d=>JSON.stringify([SK.canonSongs(d.songs), d.cheers||[]]);
 function ownerBar(){
   if(!S.owner) return '';
   if(S.restorable && !S.draft) return `<div class="ownerbar"><b>${t('restore')}</b><button class="btn sm" data-act="restore">${t('restoreYes')}</button><button class="btn ghost sm" data-act="dropRestore">${t('restoreNo')}</button></div>`;
@@ -1080,7 +1546,7 @@ function chantView(){
     const no = refNo!=null ? refNo : s.no;
     const used = S.lang==='ja' ? [] : cheersUsed(s);
     return `<a class="song-card ${refNo!=null?'ref':''}" href="#song-${esc(s.id)}">
-      ${S.chantSort==='release'?`<span class="no">${relDate(s)==='9999'?t('unreleased'):relDate(s)==='0000'?'—':relDate(s)}</span>`:no?`<span class="no">${t('track')} ${pad(no)}${hasVid(s.yt)?' · '+ico('smart_display'):''}${s.ytType&&hasVid(s.yt)?' '+ytBadge(s):''}</span>`:''}
+      ${S.chantSort==='release'?`<span class="no">${relDate(s)==='9999'?t('unreleased'):relDate(s)==='0000'?'—':relDate(s)}</span>`:no?`<span class="no">${t('track')} ${pad(no)}${hasVid(s.yt)?' · '+ico('smart_display'):''}${SK.hasVers(s)?' '+SK.verLine(s):(s.ytType&&hasVid(s.yt)?' '+ytBadge(s):'')}</span>`:''}
       <h3>${esc(s.title||t('untitled'))}${S.lang==='ko'&&s.ko?`<small>${esc(s.ko)}</small>`:''}</h3>
       ${refNo!=null?`<div class="meta">${t('ref')}</div>`:`
       ${used.length?`<div class="acts">${used.map(id=>chip(id,false)).join('')}</div>`:''}
@@ -1143,6 +1609,7 @@ function songMedia(s){
     ${vid?'':`<span class="nudge"><button type="button" data-act="nudge" data-v="-1">−1s</button><button type="button" data-act="nudge" data-v="1">+1s</button></span>`}
     <label class="as"><input type="checkbox" id="autoscroll" ${S.autoScroll?'checked':''}> <span class="as-l">${t('autoScroll')}</span><span class="as-s">${t('autoScrollS')}</span></label>
     ${vid?`<button type="button" class="btn ghost sm mini-btn" data-act="miniVid" aria-pressed="${S.mini}">${ico(S.mini?'arrow_upward':'smart_display')} ${S.mini?t('miniOff'):t('miniOn')}</button>`:''}
+    ${SK.clipNote(s)}
     <span class="hint">${vid?'':t('timerNote')}</span>
   </div>${songLivesBox(s)}`;
 }
@@ -1157,8 +1624,11 @@ function songLivesBox(s){
 function songLyrics(s){
   const note = L(s.note&&s.note.ja, s.note&&s.note.ko);
   const used = S.lang==='ja' ? [] : cheersUsed(s);
-  const lines = s.lines.length ? `<ol class="lyrics" id="lyrics">${s.lines.map((l,i)=>viewLine(l,i)).join('')}</ol>` : `<div class="empty">${t('noLines')}</div>`;
+  const lines = s.lines.length ? `<ol class="lyrics" id="lyrics">${s.lines.map((l,i)=>viewLine(l,i)).join('')}</ol>` : (s.unreleased||s.inst) ? '' : `<div class="empty">${t('noLines')}</div>`;
   return `<div class="song-side">
+    ${SK.verChips(s)}
+    ${SK.instBox(s)}
+    ${SK.unrelBox(s)}
     ${note?`<p class="song-note">${esc(note)}</p>`:''}
     ${used.length?`<div class="legend small"><b>${t('legendSong')}</b>${used.map(id=>chip(id)).join('')}</div>`:''}
     ${lines}
@@ -1191,22 +1661,14 @@ function viewLine(l,i){
 
 const ICON_PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l12 7-12 7z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg>';
-let lastActive = '';
-const listCache = new WeakMap(); // list element -> [{t, el}] sorted, built once per render
-function timesOf(list){
-  let c = listCache.get(list);
-  if(!c){ c=[...list.querySelectorAll('[data-t]')].map(el=>({t:+el.dataset.t, el})).sort((a,b)=>a.t-b.t); listCache.set(list,c) }
-  return c;
-}
+let lastActive = 0;   // bumped to relight every list
+const timesOf = SK.timesOf;   // rows in written order (songkit)
 /* ---- auto-scroll: our own animation (works the same on iPhone / Galaxy / PC) ---- */
 let userScrollAt = 0, autoUntil = 0, scrollAnim = 0;
 const USER_PAUSE = 2500;           // after the viewer scrolls by hand, wait this long before following again
 function markUser(){ userScrollAt = performance.now(); if(scrollAnim){ cancelAnimationFrame(scrollAnim); scrollAnim=0 } }
 const inLyrics = t=>t && t.closest && t.closest('.lyr-scroll, #lyrics');
-document.addEventListener('touchmove', e=>{ if(inLyrics(e.target)) markUser() }, {passive:true});
-document.addEventListener('wheel', e=>{ if(inLyrics(e.target)) markUser() }, {passive:true});
-// momentum scrolling keeps firing 'scroll' after the finger lifts: count it as the viewer, unless it's our animation
-document.addEventListener('scroll', e=>{ const t=e.target; if(t && t.classList && t.classList.contains('lyr-scroll') && performance.now()>autoUntil) markUser() }, {passive:true, capture:true});
+SK.installScrollIntent({box:'.lyr-scroll', inLyrics, onUser:markUser, isTapKey:e=>tapKeys(e)});   // songkit
 function animateTo(get, set, to){
   const from = get(), d = to-from; if(Math.abs(d) < 2) return;
   const dur = 240, t0 = performance.now(); autoUntil = t0 + dur + 250;
@@ -1235,7 +1697,7 @@ function followScroll(el, onlyIfHidden){
   if(Math.abs(r.top-want) < 24) return;
   animateTo(()=>window.scrollY, v=>window.scrollTo(0,v), Math.max(0, window.scrollY + (r.top-want)));
 }
-let lastNow = -1, advAt = 0, keepAt = 0, wasRun = false;
+let lastNow = -1, advAt = -1e9, keepAt = 0, wasRun = false;
 const phoneMQ = window.matchMedia ? window.matchMedia('(max-width:900px)') : {matches:false};
 function onPlayStart(){
   const r = parseRoute(); if(r.view!=='song' || !phoneMQ.matches) return;
@@ -1248,6 +1710,7 @@ function onPlayStart(){
 let stopTimer = 0;
 // paused (not just a seek/buffer blip): bring the title, info and menus back
 function onPlayStop(){
+  drafts.paused();
   clearTimeout(stopTimer);
   stopTimer = setTimeout(()=>{
     stopTimer = 0;
@@ -1258,8 +1721,10 @@ function onPlayStop(){
   }, 250);
 }
 function updatePlayer(force){
-  const now = media.now();
-  if(Math.abs(now-lastNow) > 0.01){ if(now > lastNow && now-lastNow < 3) advAt = performance.now(); lastNow = now }
+  let now = media.now();
+  const cl = SK.clipOf(S.clipSong);
+  if(cl && cl.b!=null && now >= cl.b && media.running){ media.pause(); media.seek(cl.a); now = media.now() }   // end of the range
+  if(Math.abs(now-lastNow) > 0.01){ if(lastNow >= 0 && now > lastNow && now-lastNow < 3) advAt = performance.now(); lastNow = now }
   // playing = the player says so, or its clock is still moving (some phone players report their state late)
   const yst = media.yt && S.player && !S.player.nico && S.player.getPlayerState ? S.player.getPlayerState() : null;
   const run = media.running || (media.yt && yst!==2 && yst!==0 && performance.now()-advAt < 1500);
@@ -1268,6 +1733,7 @@ function updatePlayer(force){
   if(run && stopTimer){ clearTimeout(stopTimer); stopTimer=0 }
   wasRun = run;
   ['pp','mplay','tplay'].forEach(id=>{ const b=document.getElementById(id); if(b){ const want=run?'pause':'play'; if(force||b.dataset.s!==want){ b.innerHTML=run?ICON_PAUSE:ICON_PLAY; b.dataset.s=want } } });
+  if(SK.debugOn) SK.debugBox({source:media.yt?'YouTube':'timer', player:media.yt?S.player:null, now, running:media.running, run, autoScroll:S.autoScroll, followPaused:Math.max(0, USER_PAUSE-(performance.now()-userScrollAt))});
   const ft = fmt(now);
   ['pclock','mclock','tclock'].forEach(id=>{ const c=document.getElementById(id); if(c && c.textContent!==ft) c.textContent=ft });
   ['lyrics','synclist'].forEach(lid=>{
@@ -1276,15 +1742,15 @@ function updatePlayer(force){
     const ts = timesOf(list);
     let k=-1; for(let j=0;j<ts.length;j++){ if(ts[j].t <= now+(lid==='lyrics'?LEAD:0.05)) k=j; else break }
     const el = k>=0 ? ts[k].el : null;
-    const key = lid+(el?el.dataset.i:-1);
-    if(key!==lastActive || force){
+    const key = lastActive+'|'+(el?el.dataset.i:-1);
+    if(key!==list._ak || force){
       list.querySelectorAll('.active').forEach(x=>x.classList.remove('active'));
       if(el){
         el.classList.add('active');
         for(let n=el.nextElementSibling; n && n.classList.contains('follow'); n=n.nextElementSibling) n.classList.add('active');
         if(run && S.autoScroll && lid==='lyrics') followScroll(el);
       }
-      lastActive = key;
+      list._ak = key;
     } else if(el && run && S.autoScroll && lid==='lyrics' && performance.now()-keepAt > 1000){
       keepAt = performance.now(); followScroll(el, true); // the current line drifted out of view (e.g. after a hand scroll): bring it back
     }
@@ -1303,18 +1769,20 @@ function edMedia(s){
 }
 function songFields(s){
   return `<div class="ed-box">
-    <label class="f"><span>${t('fYtType')}</span><select id="ed-yttype" data-sf="ytType">${YT_TYPES.map(([v,k])=>`<option value="${v}" ${(s.ytType||'')===v?'selected':''}>${t(k)}</option>`).join('')}</select></label>
+    ${SK.verBox(s)}
+    <label class="f"><span>${t('fYtType')}</span>${SK.typeSelect(s,'ed-yttype')}</label>
     <label class="f"><span>${t('fYt')}</span><span class="row2"><input id="ed-yt" value="${esc(S.ytDraft!=null?S.ytDraft:s.yt)}" placeholder="YouTube / niconico URL" inputmode="url"><button type="button" class="btn sm" data-act="ytApply">${t('ytApply')}</button></span></label>
+    ${SK.clipFields(s)}
     <label class="f"><span>${t('fTitle')}</span><input id="ed-title" data-sf="title" value="${esc(s.title)}"></label>
     <label class="f"><span>${t('fKo')}</span><input id="ed-ko" data-sf="ko" value="${esc(s.ko)}"></label>
+    ${SK.instCheck(s)}
+    ${SK.crForm(s)}
     <label class="f"><span>${t('fNoteJa')}</span><textarea id="ed-nja" data-sf="note.ja" rows="3">${esc(s.note&&s.note.ja)}</textarea></label>
     <label class="f"><span>${t('fNoteKo')}</span><textarea id="ed-nko" data-sf="note.ko" rows="3">${esc(s.note&&s.note.ko)}</textarea></label>
     <details class="more-info"><summary>${t('fBasic')}</summary>
       <div class="fgrid">
         <label class="f"><span>${t('fDisc')}</span><select id="ed-disc" data-sf="disc">${DISCS.map(d=>`<option value="${d.id}" ${(s.disc||'other')===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label>
         <label class="f"><span>${t('fNo')}</span><input id="ed-no" data-sf="no" value="${esc(s.no||'')}" inputmode="numeric"></label>
-        <label class="f wide"><span>${t('fCredit')}</span><input id="ed-credit" data-sf="credit" value="${esc(s.credit)}"></label>
-        <label class="f wide"><span>${t('fCreditKo')}</span><input id="ed-creditko" data-sf="creditKo" value="${esc(s.creditKo)}"></label>
         <label class="f"><span>${t('fAlbum2')}</span><input id="ed-album" data-sf="album" value="${esc(s.album)}"></label>
         <label class="f wide"><span>${t('fSrc')}</span><input id="ed-src" data-sf="src" value="${esc(s.src)}"></label>
       </div>
@@ -1337,7 +1805,7 @@ function step1(s){
   return `${navRow(0,'st1next')}
     <h3>${t('st1')}</h3><p class="hint">${t('st1p')}</p>
     <div class="ed-actions">
-      <label class="filebtn">${ico('upload_file')}<span>${t('lrcUpload')}</span><input type="file" accept=".lrc,.srt,.txt,text/plain" id="lrcfile"></label>
+      <label class="filebtn">${ico('upload_file')}<span>${t('lrcUpload')}</span><input type="file" accept=".lrc,.srt,.vtt,.txt,text/plain,text/vtt" id="lrcfile"></label>
     </div>
     ${lrcBox(s)}
     ${S.importTimes&&!S.lrc.msg?`<p class="okmsg">${t('importedTimes').replace('{n}',S.importTimes.length)}</p>`:(S.lrc.msg?`<p class="okmsg">${esc(S.lrc.msg)}</p>`:'')}
@@ -1407,7 +1875,7 @@ function lrcUse(i){
   const r = S.lrc.results && S.lrc.results[i]; if(!r) return;
   const list = r.syncedLyrics ? parseLRC(r.syncedLyrics) : [];
   if(list.length){ S.srcText=list.map(x=>x.text).join('\n'); S.importTimes=list.map(x=>x.t) }
-  else { S.srcText=String(r.plainLyrics||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).join('\n'); S.importTimes=null }
+  else { S.srcText=SK.plainLyrics(r.plainLyrics); S.importTimes=null }
   S.lrc.msg = t('lrcLoaded').replace('{t}', r.trackName).replace('{n}', S.srcText.split('\n').filter(Boolean).length);
   S.lrc.results = null; render(true);
 }
@@ -1457,21 +1925,26 @@ function step2(s){
     <div class="rv-list">${rows}</div>
     <div class="ed-actions"><button type="button" class="btn ghost sm" data-act="addLyric">${ico('add')} ${t('addLine')}</button></div>`;
 }
-function step3(s){
-  const next = s.lines[S.ptr];
-  const rows = s.lines.map((l,i)=>`<li class="srow ${i===S.ptr?'ptr':''} ${l.kind}" data-i="${i}" ${l.t!=null?`data-t="${l.t}"`:''}>
+function syncRows(s){
+  return s.lines.map((l,i)=>`<li class="srow ${i===S.ptr?'ptr':''} ${l.kind}" data-i="${i}" ${l.t!=null?`data-t="${l.t}"`:''}>
       <button type="button" class="ts" data-act="lseek" ${l.t==null?'disabled':''}>${l.t!=null?fmt(l.t):'--:--'}</button>
       <span class="stext">${l.kind==='lyric'?esc(l.ly)+(l.c||hasCallText(l)?` <small class="attc">${l.c?chip(l.c,false):''}${esc(callTexts(l).join(' / '))}</small>`:''):(l.c?chip(l.c,false):'')+' '+esc(labelOf(l)||callTexts(l).join(' / ')||'')}</span>
       <span class="tools"><button type="button" data-act="ptr" title="${t('fromHere')}">◎</button><button type="button" data-act="nudgeT" data-v="-0.1">−.1</button><button type="button" data-act="nudgeT" data-v="0.1">+.1</button><button type="button" data-act="setNow" title="${t('setNow')}">${ico('edit')}</button><button type="button" data-act="clearT" title="clear">×</button></span>
     </li>`).join('');
+}
+const nextLabel = s=>{ const next=s.lines[S.ptr]; return next?t('tapNext')+pad(S.ptr+1)+' '+esc(next.kind==='lyric'?next.ly:(labelOf(next)||callTexts(next).join(' / ')||'')):t('tapEnd') };
+function step3(s){
+  const next = s.lines[S.ptr];
+  const rows = syncRows(s);
   return `${navRow(2,4)}
     <h3>${t('st3')}</h3><p class="hint">${t('st3p')}</p>
     <div class="tapbar">
       <button type="button" class="pp" data-act="pp" id="tplay" aria-label="play/pause"></button>
       <b class="clock" id="tclock">${fmt(media.now())}</b>
-      <span class="next">${next?t('tapNext')+pad(S.ptr+1)+' '+esc(next.kind==='lyric'?next.ly:(labelOf(next)||callTexts(next).join(' / ')||'')):t('tapEnd')}</span>
+      <span class="next" id="tapnext">${nextLabel(s)}</span>
       <button type="button" class="btn big" data-act="tap" ${next?'':'disabled'}>${t('tapBtn')}</button>
     </div>
+    ${SK.captBox({open:S.captOpen, text:S.captText, msg:S.captMsg, err:S.captErr})}
     <details class="bulk shift" ${S.shiftOpen?'open':''}><summary data-act="shiftToggle">${ico('swap_vert')} ${t('shiftH')}</summary>
       <p class="hint">${t('shiftP')}</p>
       <div class="ed-actions"><div class="nudge">${[-1,-0.1,0.1,1].map(d=>`<button type="button" data-act="shiftAll" data-v="${d}">${d>0?'+':'−'}${Math.abs(d)}s</button>`).join('')}</div>
@@ -1734,18 +2207,19 @@ root.addEventListener('click', async e=>{
 /* ================= draft & saving ================= */
 function ensureDraft(){ if(!S.draft){ S.draft = clone(DATA) } return S.draft }
 function curSong(){ const r=parseRoute(); return (r.view==='song'||r.view==='edit') ? ensureDraft().songs.find(s=>s.id===r.id) : null }
+/* the draft is written when editing pauses, not on every tap (songkit) */
+const drafts = SK.draftWriter({playing:()=>media.running, write:()=>{ if(S.draft) store.set('yz-draft', JSON.stringify({base:DATA.updated, songs:SK.canonSongs(S.draft.songs), cheers:S.draft.cheers||[]})) }});
 function saveDraft(){
   if(!S.draft) return;
-  store.set('yz-draft', JSON.stringify({base:DATA.updated, songs:S.draft.songs, cheers:S.draft.cheers||[]}));
-  refreshBar();
+  drafts.soon(); refreshBar();
 }
 async function publish(){
   if(!S.draft || S.publishing) return;
   S.publishing=true; S.msg=''; S.msgErr=false; refreshBar();
   try{
-    const r = await api('/api/data', {songs:S.draft.songs, cheers:S.draft.cheers||[], base:DATA.updated}, 'PUT');
+    const r = await api('/api/data', {songs:SK.canonSongs(S.draft.songs), cheers:S.draft.cheers||[], base:DATA.updated}, 'PUT');
     DATA = normData(Object.assign(r.data, {storage:true}));
-    S.draft=null; store.del('yz-draft'); S.msg=t('published'); S.msgErr=false;
+    S.draft=null; drafts.cancel(); store.del('yz-draft'); S.msg=t('published'); S.msgErr=false;
   }catch(e){
     S.msgErr=true;
     if(e.status===401){ store.del('yz-token'); S.owner=false; S.msg=t('errAuth') }
@@ -1770,27 +2244,8 @@ function rebuildLines(s, texts, times){
   });
   s.lines=out;
 }
-function parseLRC(txt){
-  const out=[];
-  txt.split(/\r?\n/).forEach(line=>{
-    const tags=[...line.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
-    const text=line.replace(/\[[^\]]*\]/g,'').trim();
-    if(!tags.length || !text) return;
-    tags.forEach(m=>out.push({t:Math.round((+m[1]*60 + parseFloat(m[2].replace(':','.')))*10)/10, text}));
-  });
-  return out.sort((a,b)=>a.t-b.t);
-}
-function parseSRT(txt){
-  const out=[];
-  txt.replace(/\r/g,'').split(/\n\s*\n/).forEach(b=>{
-    const ls=b.split('\n').map(x=>x.trim()).filter(Boolean);
-    const k=ls.findIndex(x=>x.includes('-->')); if(k<0) return;
-    const m=ls[k].match(/(\d+):(\d+):(\d+)[,.](\d+)/); if(!m) return;
-    const text=ls.slice(k+1).join(' ').replace(/<[^>]+>/g,'').trim(); if(!text) return;
-    out.push({t:Math.round((+m[1]*3600 + +m[2]*60 + +m[3] + +('0.'+m[4]))*10)/10, text});
-  });
-  return out;
-}
+function parseLRC(txt){ return SK.parseLRC(txt) }   // songkit (word-level <time> tags removed)
+function parseSRT(txt){ return SK.parseSRT(txt) }   // songkit (SRT and WebVTT)
 const RX_JA=/[぀-ヿ㐀-鿿ｦ-ﾟ]/, RX_KO=/[가-힣ㄱ-ㆎ]/;
 function parseMixed(txt, fmtKind){
   const all = txt.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -2014,12 +2469,15 @@ root.addEventListener('click', e=>{
     case 'cformToggle': S.cformOpen=!S.cformOpen; return;
     case 'mixToggle': S.mixOpen=!S.mixOpen; return;
     case 'shiftToggle': S.shiftOpen=!S.shiftOpen; return;
+    case 'captToggle': S.captOpen=!S.captOpen; return;
     case 'fill': autoFill(v); return;
     case 'fillOne': autoFill(v, ri); return;
+    case 'verSel': { const r=parseRoute(), so = r.view==='edit' ? curSong() : songById(r.id); if(!so) return;
+      SK.setVer(so, v); S.ytDraft=null; S.ptr=0; S.pick=null; S.srcText=null; S.importTimes=null; S.renderedKey=null; render(true); return }
     case 'logout': store.del('yz-token'); S.owner=false; S.editMode=false; render(true); return;
     case 'usage': api('/api/translate').then(u=>{S.usage=u}).catch(err=>{S.usage={error:err.code==='no_key'?t('errNoKey'):err.message}}).then(()=>render(true)); return;
-    case 'exportJson': { const d=view(); const blob=new Blob([JSON.stringify({v:2,updated:d.updated,songs:d.songs,cheers:d.cheers||[]},null,1)],{type:'application/json'}); const u=URL.createObjectURL(blob); const aEl=document.createElement('a'); aEl.href=u; aEl.download='yonezu-songs.json'; document.body.appendChild(aEl); aEl.click(); aEl.remove(); setTimeout(()=>URL.revokeObjectURL(u),1000); return }
-    case 'ytApply': { const s=curSong(); const inp=document.getElementById('ed-yt'); if(s&&inp){ s.yt=inp.value.trim(); S.ytDraft=null; saveDraft(); S.renderedKey=null; render(true) } return }
+    case 'exportJson': { const d=view(); const blob=new Blob([JSON.stringify({v:2,updated:d.updated,songs:SK.canonSongs(d.songs),cheers:d.cheers||[]},null,1)],{type:'application/json'}); const u=URL.createObjectURL(blob); const aEl=document.createElement('a'); aEl.href=u; aEl.download='yonezu-songs.json'; document.body.appendChild(aEl); aEl.click(); aEl.remove(); setTimeout(()=>URL.revokeObjectURL(u),1000); return }
+    case 'ytApply': { const s=curSong(); const inp=document.getElementById('ed-yt'); if(s&&inp){ s.yt=inp.value.trim(); SK.urlClip(s); if(!s.clip&&nicoId(s.yt)){ const f=+((s.yt.match(/[?&]from=(\d+(?:\.\d+)?)/)||[])[1]||0); if(f) s.clip={a:f} } S.ytDraft=null; saveDraft(); S.renderedKey=null; render(true) } return }
   }
   editAction(a, v, ri);
 });
@@ -2087,6 +2545,11 @@ function editAction(a, v, ri){
       S.attMsg=t('attAllDone').replace('{n}',n); break;
     }
     case 'lrcUse': lrcUse(+v); return;
+    case 'verAdd': { SK.addVersion(s); S.ytDraft=null; S.ptr=0; S.pick=null; S.srcText=null; S.importTimes=null; saveDraft(); S.renderedKey=null; render(true); return }
+    case 'verDel': { if(!s._ver) return; SK.removeVersion(s); saveDraft(); S.renderedKey=null; render(true); return }
+    case 'clipNow': { const n=Math.round(media.now()*10)/10; s.clip=Object.assign({}, s.clip, {[v]:n}); if(v==='a'&&!n) delete s.clip.a; saveDraft(); render(true); return }
+    case 'captApply': { const r=SK.captApply(s.lines, S.captText); S.captMsg=r.msg; S.captErr=r.err; if(r.err){ render(true); return } break }
+    case 'crClose': S.crOpen=null; render(true); return;
     case 'shiftAll': case 'shiftFirst': {
       let d = +v;
       if(a==='shiftFirst'){ const f=Ls.find(l=>l.kind==='lyric'&&l.t!=null); if(!f) return; d = media.now()-f.t }
@@ -2119,27 +2582,39 @@ function handleChar(li, ci){
 function doTap(){
   const s=curSong(); if(!s || !s.lines[S.ptr]) return;
   if(!media.running) media.play();
-  s.lines[S.ptr].t = Math.round(media.now()*10)/10;
+  s.lines[S.ptr].t = Math.round(media.now()*10)/10;   // only the tapped line; later lines keep their times
   S.ptr++;
-  saveDraft(); render(true);
+  const list=document.getElementById('synclist');
+  if(list){ list.innerHTML = syncRows(s); SK.forgetList(list); lastActive++;
+    const nx=document.getElementById('tapnext'); if(nx) nx.innerHTML = nextLabel(s);
+    const tb=document.querySelector('[data-act="tap"]'); if(tb) tb.disabled = !s.lines[S.ptr];
+    saveDraft(); updatePlayer(true);
+  } else { saveDraft(); render(true) }
   const row=document.querySelector(`#synclist [data-i="${S.ptr}"]`);
   if(row){ const r=row.getBoundingClientRect(); if(r.top<160||r.bottom>window.innerHeight-160) row.scrollIntoView({block:'center'}) }
 }
 root.addEventListener('input', e=>{
   const el = e.target;
   if(el.id==='src-lyrics'){ S.srcText=el.value; return }
+  if(el.id==='capt-src'){ S.captText=el.value; S.captMsg=''; const b=root.querySelector('[data-act="captApply"]'); if(b) b.disabled=!el.value.trim(); return }
   if(el.id==='ed-yt'){ S.ytDraft=el.value; return }
   if(el.id==='lv-q'){ S.liveQ=el.value; setHTML('lv-body', livesBody()); spy(); return }
   if(el.id==='rc-nick'){ S.nick=el.value.slice(0,20); store.set('yz-nick', S.nick); setHTML('receipt-box', receiptHtml()); return }
   if(el.id==='lrc-q'){ S.lrc.q=el.value; return }
   if(el.id==='lrc-artist'){ S.lrc.artist=el.value; return }
   if(el.dataset.cf){ S.cform[el.dataset.cf]=el.value; const b=root.querySelector('[data-act="addCheer"]'); if(b) b.disabled=!(S.cform.ja||S.cform.ko); return }
+  if(el.dataset.cr){ const s=curSong(); if(s){ SK.crSync(el.closest('.cr-form'), s); saveDraft() } return }
   if(!(el.dataset.f||el.dataset.sf)) return;
   const s = curSong(); if(!s) return;
   if(el.dataset.sf){
     const f = el.dataset.sf;
     if(f==='note.ja'||f==='note.ko'){ s.note = s.note||{ja:'',ko:''}; s.note[f.slice(5)] = el.value }
     else if(f==='level'||f==='no'){ s[f] = parseInt(el.value,10)||0 }
+    else if(f==='clipA'||f==='clipB') return;   // read on 'change'
+    else if(f==='inst'){ if(el.checked) s.inst = true; else delete s.inst }
+    else if(f==='verJa'||f==='verKo'){ SK.setVerName(s, f==='verJa'?'ja':'ko', el.value) }
+    else if(f==='unreleased'){ if(el.checked) s.unreleased = true; else delete s.unreleased;
+      const box=el.closest('.cr-form'); if(box){ box.querySelectorAll('[data-cr]').forEach(i=>i.disabled=!!s.unreleased); const pv=box.querySelector('#cr-prev'); if(pv) pv.textContent=s.unreleased?t('unrelP'):(L(s.credit,s.creditKo)||t('creditNone')) } }
     else s[f] = el.value;
   } else {
     const row = el.closest('[data-i]'); if(!row) return;
@@ -2149,8 +2624,19 @@ root.addEventListener('input', e=>{
   }
   saveDraft();
 });
+root.addEventListener('paste', e=>{
+  if(e.target.id!=='src-lyrics') return;
+  const txt=(e.clipboardData||window.clipboardData).getData('text'); const list=SK.parseTimed(txt);
+  if(list.length<2) return;
+  e.preventDefault(); S.srcText=list.map(x=>x.text).join('\n'); S.importTimes=list.map(x=>x.t);
+  S.lrc.msg=t('pasteTimed').replace('{n}', list.length); render(true);
+});
 root.addEventListener('change', e=>{
   const el = e.target;
+  if(el.dataset.sf==='clipA'||el.dataset.sf==='clipB'){ const s=curSong(); if(!s) return; const k=el.dataset.sf==='clipA'?'a':'b';
+    if(!SK.setClip(s, k, el.value)){ SK.clipError(el); return }
+    SK.clipOk(el); el.value = SK.fmtClock(s.clip&&s.clip[k]); saveDraft(); return }
+  if(el.id==='captfile'){ const f=el.files&&el.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=()=>{ S.captText=String(rd.result||''); S.captMsg=''; render(true) }; rd.readAsText(f); return }
   if(el.dataset.pick){ if(el.checked) S.picked.add(el.dataset.pick); else S.picked.delete(el.dataset.pick); savePicked(); refreshPicked(); return }
   if(el.id==='call-tour'){ S.callTour=el.value; store.set('yz-call-tour',el.value); render(true); return }
   if(el.id==='autoscroll'){ S.autoScroll=el.checked; store.set('yz-autoscroll', el.checked?'1':'0'); return }
@@ -2159,7 +2645,7 @@ root.addEventListener('change', e=>{
   if(el.id==='lrcfile'){
     const f=el.files&&el.files[0]; if(!f) return;
     const rd=new FileReader();
-    rd.onload=()=>{ const txt=String(rd.result||''); const list = /-->/.test(txt) ? parseSRT(txt) : parseLRC(txt);
+    rd.onload=()=>{ const txt=String(rd.result||''); const list = SK.parseTimed(txt);
       if(list.length){ S.srcText=list.map(x=>x.text).join('\n'); S.importTimes=list.map(x=>x.t) } else { S.srcText=txt; S.importTimes=null }
       render(true) };
     rd.readAsText(f); return;
@@ -2188,12 +2674,9 @@ root.addEventListener('submit', async e=>{
 document.addEventListener('keydown', e=>{
   const ln = e.target && e.target.closest && e.target.closest('#lyrics .ln');
   if(ln && (e.key==='Enter' || e.key===' ') && e.target===ln){ e.preventDefault(); seekLine(ln); return }
-  if(parseRoute().view!=='edit' || S.step!==3 || !S.owner) return;
-  if(e.code!=='Space') return;
-  const tag = (e.target.tagName||'').toLowerCase();
-  if(tag==='input'||tag==='textarea'||tag==='select'||tag==='button') return;
-  e.preventDefault(); doTap();
 });
+// step 3 on a computer: Space taps (songkit)
+const tapKeys = SK.installTapKeys({active:()=>parseRoute().view==='edit' && S.step===3 && S.owner, onTap:()=>doTap()});
 
 /* ================= nav highlight & countdown ================= */
 let activeSec = null;
@@ -2303,7 +2786,7 @@ window.addEventListener('hashchange', ()=>{
   S.fromSong = (S.lastView==='song'||S.lastView==='edit') && r.view==='chant';
   S.lastView = r.view;
   if(sid!==S.songId){ clock.reset(); S.songId=sid; S.ptr=0; S.pick=null; S.srcText=null; S.importTimes=null; S.ytDraft=null; S.mixMsg=''; S.genMsg=''; S.lrc={q:'', artist:'米津玄師', busy:false, results:null, err:'', msg:''}; if(r.view==='edit'){ S.step=S.pendingStep||1; S.pendingStep=0 } }
-  lastActive=''; S.confirmDel=false; render(false);
+  lastActive++; S.confirmDel=false; render(false);
 });
 S.songId = (function(){ const r=parseRoute(); return (r.view==='song'||r.view==='edit')?r.id:null })();
 render(false);

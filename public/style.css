@@ -1617,3 +1617,72 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 }
 /* phones: no background blur behind the top menu on song pages (costly while lyrics scroll) */
 @media (max-width:900px){ html.song-root .side::before{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--paper)} }
+
+/* ================= song tab engine (versions, play range, notes, credit form, captions) ================= */
+/* unreleased songs */
+.unrel-tag{display:inline-flex;align-items:center;gap:.25em;padding:.1em .55em;border-radius:999px;border:1px dashed currentColor;font-size:.72rem;font-weight:700;letter-spacing:.04em;opacity:.8}
+.unrel-box{margin:0 0 1rem;padding:.8rem 1rem;border-radius:14px;border:1px dashed color-mix(in srgb,currentColor 45%,transparent);background:color-mix(in srgb,currentColor 5%,transparent)}
+.unrel-box b{display:flex;align-items:center;gap:.35em;font-size:.95rem}
+.unrel-box b .ms{width:1.1em;height:1.1em;fill:currentColor}
+.unrel-box p{margin:.35rem 0 0;font-size:.85rem;opacity:.85;line-height:1.6}
+label.chk.wide{grid-column:1/-1;display:flex;align-items:center;gap:.5em;font-size:.88rem;cursor:pointer}
+.unrel-tag .ms{width:1em;height:1em;fill:currentColor}
+.cr-form{margin:14px 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--soft) 80%,transparent)}
+.cr-form.inline{margin:4px 0 18px}
+.cr-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.cr-top h4{margin:0;display:flex;align-items:center;gap:6px;font-size:.95rem}
+.cr-top h4 .ms{width:1.1em;height:1.1em;fill:currentColor}
+.cr-grid{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px 10px;align-items:center}
+.cr-grid > small{font-size:.72rem;opacity:.7}
+.cr-row{display:contents}
+.cr-row b{font-size:.85rem;white-space:nowrap}
+.cr-row input{min-width:0;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:.9rem}
+.cr-row input:disabled{opacity:.45}
+.cr-prev{margin:10px 0 0;font-size:.82rem;opacity:.8}
+.cr-form label.chk{display:flex;align-items:center;gap:.4em;font-size:.84rem;cursor:pointer}
+@media (max-width:560px){ .cr-grid{grid-template-columns:1fr 1fr} .cr-grid > span{display:none} .cr-row b{grid-column:1/-1;margin-top:4px} }
+.cr-form:not(.inline) .cr-grid{grid-template-columns:1fr 1fr}
+.cr-form:not(.inline) .cr-grid > span{display:none}
+.cr-form:not(.inline) .cr-row b{grid-column:1/-1;margin-top:4px}
+/* video versions */
+.ver-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.ver-chips button{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1.5px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font:600 13px/1.2 var(--f-ja);cursor:pointer}
+.ver-chips button small{font:600 10.5px/1 var(--f-geo);color:var(--muted);letter-spacing:.04em}
+.ver-chips button[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.ver-chips button[aria-pressed="true"] small{color:inherit;opacity:.75}
+.ver-chips .ver-add{border-style:dashed;background:none}
+.ver-chips .ver-add .ms{width:1em;height:1em;fill:currentColor}
+.ver-box{margin:0 0 16px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--soft) 80%,transparent)}
+.ver-box .ver-chips{margin-bottom:10px}
+.ver-box .hint{margin:8px 0 0;font-size:12px;opacity:.8}
+.ver-names{gap:8px 12px}
+/* instrumental */
+.status.inst i{background:var(--muted)}
+.inst-box b .ms{width:1.1em;height:1.1em;fill:currentColor}
+/* play range (part of a long video) */
+.clip-box{margin:0 0 14px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px}
+.clip-h{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13.5px;margin-bottom:8px}
+.clip-h .ms,.clip-note .ms{width:1.05em;height:1.05em;fill:currentColor}
+.clip-row{display:grid;gap:8px 12px}
+.clip-row .row2 input{min-width:0;flex:1}
+.clip-row .f{margin:0}
+.clip-box .hint{margin:8px 0 0;font-size:12px;opacity:.8}
+.clip-note{display:inline-flex;align-items:center;gap:4px;font:600 11.5px/1 var(--f-geo,system-ui);opacity:.75;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* several video versions: one badge per version on the song card */
+.ver-line{display:contents}
+.song-card .stats .ver-line .yt-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* step 3: timings from captions */
+.bulk.capt textarea{width:100%;box-sizing:border-box;margin:8px 0;font:13px/1.55 var(--f-mono,ui-monospace,monospace);padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);resize:vertical}
+.bulk.capt .ed-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* ?debug=1 */
+.dbg-box{position:fixed;right:8px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:999;margin:0;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#9EF5B8;font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;pointer-events:none;white-space:pre}
+@media (min-width:900px){.dbg-box{bottom:8px}}
+
+/* song tab on phones */
+/* the play-range note gets its own line, and the compact (playing) bar keeps only the title */
+@media (max-width:900px){
+  html:not(.song-playing) .song-mode .player:has(.clip-note){flex-wrap:wrap}
+  .player .clip-note{order:9;flex-basis:100%}
+  html.song-playing .song-mode .player .clip-note{display:none}
+}
