@@ -217,11 +217,24 @@ window.addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); S.instal
 window.addEventListener('appinstalled', ()=>{ S.installEvt=null; S.appMsg='installed'; const b=document.getElementById('app-install'); if(b) b.hidden=true; const m=document.getElementById('app-msg'); if(m) m.textContent=t('appInstalled') });
 const t = k=>T[S.lang][k]!=null ? T[S.lang][k] : (T.ja[k]!=null?T.ja[k]:k);
 const L = (ja,ko)=>S.lang==='ko' ? (ko||ja) : (ja||ko);
-/* ================= song tab engine =================
-   Versions (several videos per song), play range, instrumental / unreleased notes, credit form, caption import,
-   timed-text parsing (LRC / SRT / WebVTT / transcript), smooth player clock, tap keys, scroll intent, draft writer.
-   Originally songkit.js; now part of this file. */
-const SongKit = (()=>{
+/* ==== songkit (embedded) v1.0.0 — the song tab engine, the same block in every fan site (fanhub · Aooo · 米津玄師) ====
+   Lives between this line and the matching end marker; songtab_embed.py swaps the whole block when it is updated.
+
+   What it holds
+     timed text   parseTimed (LRC · SRT · WebVTT · YouTube transcript text), stripWordTags (<00:12.34> word tags)
+     furigana     cleanPaste / rubyText / stripFurigana / cleanByRef: readings pasted after kanji (重おもい) are taken out
+     captions     matchCues: put caption / transcript times on lyric lines that read alike
+     versions     several videos per song, each with its own lyrics, calls and sync (setVer / canonSong / migrateVers)
+     play range   part of a long video: clipOf / parseClock / fmtClock / urlClip
+     clock        ytClock: smooth, never-backwards time between the player's sparse reports
+     sync         retime (a re-tap moves the lines after it), timesOf (highlight follows written order)
+     input        installTapKeys (Space taps, on a computer), installScrollIntent (tell the viewer's scrolling from ours)
+     saving       draftWriter: write the draft when editing pauses, not on every tap
+     UI pieces    verChips · verBox · verLine · clipFields · instBox · unrelBox · captBox · crForm   (HTML strings)
+     strings      SongKit.STR (ja / ko); SongKit.mergeStrings(T) adds the missing ones to a site's own table
+
+   Wired up once, right after this block:  const SK = SongKit.init({esc, ico, t, L, lang:()=>S.lang})   — see SONGTAB.md. */
+const SongKit = (function(){
 const SK = { version:'1.0.0' };
 const env = { esc:s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),
               ico:()=> '', t:k=>k, L:(a,b)=>a||b||'', lang:()=> 'ja' };
@@ -238,7 +251,7 @@ SK.STR = {
     verDel:"このバージョンを削除",
     verNameJa:"バージョン名 (日本語)",
     verNameKo:"バージョン名 (韓国語)",
-    verHint:"バージョンごとに動画・歌詞・コール・タイミング(同期)を別々に持ちます。下で編集するのは選んだバージョンだけです。新しいバージョンは今のバージョンをコピーして始まるので、変わった歌詞だけ直し、3段階でタップし直すと後ろの行も一緒にずれて合います。名前を空けておくと動画の種類(MV・ライブ・音源)で表示します。",
+    verHint:"バージョンごとに動画・歌詞・コール・タイミング(同期)を別々に持ちます。下で編集するのは選んだバージョンだけです。新しいバージョンは今のバージョンをコピーして始まるので、変わった歌詞だけ直し、ずれは3段階の「全体を動かす」で合わせます。名前を空けておくと動画の種類(MV・ライブ・音源)で表示します。",
     verFilter:"複数バージョン",
     instTag:"歌詞なし",
     instH:"歌詞のない曲 (インスト)",
@@ -260,6 +273,8 @@ SK.STR = {
     captNone:"時間の入った行が見つかりません。",
     captNoMatch:"歌詞と合う行が見つかりませんでした。字幕が歌詞と同じ言語か確かめてください。",
     pasteTimed:"タイミング付きの歌詞を{n}行読み込みました(3段階で同期済みになります)。",
+    furiDone:"ふりがなを取り除いて貼り付けました。",
+    furiDoneN:"ふりがな{n}か所を取り除いて貼り付けました。",
     ytAudio:"音源",
     ytMV:"MV",
     ytLive:"ライブ映像",
@@ -287,7 +302,7 @@ SK.STR = {
     verDel:"이 버전 삭제",
     verNameJa:"버전 이름 (일본어)",
     verNameKo:"버전 이름 (한국어)",
-    verHint:"버전마다 영상·가사·콜·타이밍(싱크)을 따로 가져요. 아래에서 편집하는 건 고른 버전뿐이에요. 새 버전은 지금 버전을 복사해서 시작하니 바뀐 가사만 고치고, 3단계에서 다시 탭하면 뒤쪽 줄도 같이 밀려서 맞춰져요. 이름을 비워 두면 영상 종류(MV·라이브·음원)로 표시해요.",
+    verHint:"버전마다 영상·가사·콜·타이밍(싱크)을 따로 가져요. 아래에서 편집하는 건 고른 버전뿐이에요. 새 버전은 지금 버전을 복사해서 시작하니 바뀐 가사만 고치고, 차이는 3단계 '전체 이동'으로 맞춰요. 이름을 비워 두면 영상 종류(MV·라이브·음원)로 표시해요.",
     verFilter:"여러 버전",
     instTag:"가사 없음",
     instH:"가사 없는 곡 (인스트)",
@@ -309,6 +324,8 @@ SK.STR = {
     captNone:"시간이 붙은 줄을 찾지 못했어요.",
     captNoMatch:"가사와 맞는 줄을 찾지 못했어요. 자막이 가사와 같은 언어인지 확인해 주세요.",
     pasteTimed:"타이밍이 붙은 가사 {n}줄을 불러왔어요(3단계에서 싱크된 상태로 시작해요).",
+    furiDone:"후리가나를 지우고 붙여 넣었어요.",
+    furiDoneN:"후리가나 {n}곳을 지우고 붙여 넣었어요.",
     ytAudio:"음원",
     ytMV:"MV",
     ytLive:"라이브 영상",
@@ -447,6 +464,104 @@ SK.parseTimed = txt=>{
 };
 SK.plainLyrics = txt=>String(txt||'').split(/\r?\n/).map(x=>SK.stripWordTags(x.replace(/\[[^\]]*\]/g,''))).filter(Boolean).join('\n');
 
+/* ---------------- furigana ---------------- */
+// Lyrics copied from a page with ruby (UtaTen and the like) come out as 重おもい想おもい — the reading pasted right after
+// each kanji. Three ways to take it out again:
+//   rubyText(html)       the clipboard's HTML: drop <rt>/<rp> (and class="rt" spans) — exact
+//   cleanByRef(p, ref)   a line we already have: p is ref with readings inserted after kanji → ref — exact
+//   stripFurigana(text)  plain text only: kanji readings from a small table (KANJIDIC2, loaded on demand with loadYomi);
+//                        only when most kanji in the paste are followed by their own reading, so normal lyrics are left alone
+const RX_KAN=/[㐀-䶿一-鿿豈-﫿々〆ヵヶ]/, RX_HIRA=/[ぁ-ゖ]/;
+SK.rubyText = html=>{
+  if(!html || !/<rt\b|class=["']?[^"'>]*\brt\b/i.test(html) || typeof DOMParser==='undefined') return null;
+  const doc=new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('rt, rp, .rt, .rp, .furigana, script, style').forEach(n=>n.remove());
+  const BLOCK=/^(P|DIV|LI|H[1-6]|TR|SECTION|ARTICLE|BLOCKQUOTE|PRE|DD|DT)$/;
+  let out='';
+  const walk=n=>{ for(const c of n.childNodes){
+    if(c.nodeType===3) out+=c.nodeValue.replace(/[\r\n]+/g,' ');
+    else if(c.nodeType===1){ if(c.tagName==='BR'){ out+='\n'; continue } const b=BLOCK.test(c.tagName); if(b && out && !out.endsWith('\n')) out+='\n'; walk(c); if(b && !out.endsWith('\n')) out+='\n' } } };
+  walk(doc.body);
+  return out.split('\n').map(x=>x.replace(/[ \t\u00a0]+/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+};
+// p = ref with hiragana inserted right after kanji (and nothing else changed) → true
+SK.cleanByRef = (p, ref)=>{
+  p=String(p||''); ref=String(ref||'');
+  if(p===ref || p.length<=ref.length || !RX_KAN.test(ref)) return false;
+  const seen=new Set(), st=[[0,0,0]];   // i in p, j in ref, inSkip
+  while(st.length){
+    const [i,j,k]=st.pop(), key=i+','+j+','+k; if(seen.has(key)) continue; seen.add(key);
+    if(i===p.length){ if(j===ref.length) return true; continue }
+    if(j<ref.length && p[i]===ref[j]) st.push([i+1,j+1,0]);
+    if(RX_HIRA.test(p[i]) && i>0 && (k || RX_KAN.test(p[i-1]))) st.push([i+1,j,1]);
+  }
+  return false;
+};
+let YOMI=null, OKURI=null, yomiP=null;
+// readings that belong to a whole word (jukujikun) and the ones lyrics like to use (ateji)
+const JUKU={今日:'きょう',明日:'あした,あす',昨日:'きのう',一昨日:'おととい',明後日:'あさって',今朝:'けさ',今年:'ことし',今宵:'こよい',大人:'おとな',
+  一人:'ひとり',二人:'ふたり',一日:'ついたち',二十歳:'はたち',景色:'けしき',部屋:'へや',時計:'とけい',眼鏡:'めがね',真面目:'まじめ',上手:'じょうず',
+  下手:'へた',七夕:'たなばた',五月雨:'さみだれ',梅雨:'つゆ',時雨:'しぐれ',紅葉:'もみじ',吹雪:'ふぶき',陽炎:'かげろう',黄昏:'たそがれ',東雲:'しののめ',
+  流石:'さすが',土産:'みやげ',浴衣:'ゆかた',欠伸:'あくび',玩具:'おもちゃ',運命:'さだめ',未来:'あした',地球:'ほし',宇宙:'そら',永遠:'とわ',瞬間:'とき',
+  理由:'わけ',現在:'いま',故郷:'ふるさと',本気:'まじ',心:'こころ',何故:'なぜ',可愛:'かわい',素敵:'すてき',綺麗:'きれい',大丈夫:'だいじょうぶ'};
+SK.loadYomi = url=>yomiP || (yomiP = (typeof fetch==='function' ? fetch(url||env.yomiUrl||'app/yomi.txt').then(r=>r.ok?r.text():'') : Promise.resolve(''))
+  .then(txt=>{ const m=new Map(), ok=new Map();
+    txt.split('\n').filter(l=>l && l[0]!=='#').join('|').split('|').forEach(e=>{ if(!e) return; const ch=[...e][0], rs=e.slice(ch.length).split(',').filter(Boolean);
+      m.set(ch, [...new Set(rs.map(r=>r.split('.')[0]))]); ok.set(ch, rs.filter(r=>r.includes('.')).map(r=>r.split('.'))) });
+    YOMI=m.size?m:null; OKURI=ok; return !!YOMI })
+  .catch(()=>false));
+const DAK={か:'が',き:'ぎ',く:'ぐ',け:'げ',こ:'ご',さ:'ざ',し:'じ',す:'ず',せ:'ぜ',そ:'ぞ',た:'だ',ち:'ぢ',つ:'づ',て:'で',と:'ど',は:'ばぱ',ひ:'びぴ',ふ:'ぶぷ',へ:'べぺ',ほ:'ぼぽ'};
+const variants = r=>{ const v=new Set([r]); (DAK[r[0]]||'').split('').forEach(d=>v.add(d+r.slice(1)));
+  [...v].forEach(x=>{ if(x.length>1 && 'つちくき'.includes(x.slice(-1))) v.add(x.slice(0,-1)+'っ') }); return [...v] };
+// every count of kana at the start of h that reads as the kanji run k (per-kanji readings, voicing and っ allowed)
+function readLens(k, h){
+  const out=new Set();
+  (JUKU[k]||'').split(',').forEach(r=>{ if(r && h.startsWith(r)) out.add(r.length) });
+  if(!YOMI) return out;
+  const ks=[...k]; let pos=new Set([0]);
+  ks.forEach((c,ci)=>{
+    const rs = c==='々' ? (YOMI.get(ks[ci-1])||[]) : (YOMI.get(c)||[]), nx=new Set();
+    pos.forEach(p=>rs.forEach(r=>variants(r).forEach(v=>{ if(h.startsWith(v, p)) nx.add(p+v.length) })));
+    pos=nx;
+  });
+  pos.forEach(p=>{ if(p) out.add(p) });
+  return out;
+}
+const GOJU='あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん', UNV={が:'か',ぎ:'き',ぐ:'く',げ:'け',ご:'こ',ざ:'さ',じ:'し',ず:'す',ぜ:'せ',ぞ:'そ',だ:'た',ぢ:'ち',づ:'つ',で:'て',ど:'と',ば:'は',び:'ひ',ぶ:'ふ',べ:'へ',ぼ:'ほ',ぱ:'は',ぴ:'ひ',ぷ:'ふ',ぺ:'へ',ぽ:'ほ',ゃ:'や',ゅ:'ゆ',ょ:'よ',っ:'つ'};
+const rowOf = c=>{ const i=GOJU.indexOf(UNV[c]||c); return i<0 ? -1 : (i>=35&&i<38 ? 7 : Math.floor(i/5)) };   // conjugation keeps the consonant row
+// how many kana after the kanji run k are its furigana (0 = none we are sure of)
+function readLen(k, h){
+  const C=[...readLens(k,h)].sort((a,b)=>a-b); if(!C.length) return 0;
+  const jk=(JUKU[k]||'').split(',').filter(r=>r && h.startsWith(r)); if(jk.length) return Math.max(...jk.map(r=>r.length));
+  const ks=[...k], last=ks[ks.length-1]==='々'?ks[ks.length-2]:ks[ks.length-1], kun=(OKURI&&OKURI.get(last))||[];
+  // reading + its own okurigana (重おもい = 重 + おも + い, 話はなしたい = 話 + はな + したい): the shortest such reading
+  const fit=C.filter(L=>h.length>L && kun.some(([st,o])=>h.slice(L-st.length,L)===st && rowOf(h[L])>=0 && rowOf(h[L])===rowOf(o[0])));
+  if(fit.length) return fit[0];
+  // the kana could simply be this kanji's okurigana (生きて): leave it
+  if(kun.some(([,o])=>o[0]===h[0])) return 0;
+  return C[C.length-1];
+}
+SK.stripFurigana = txt=>{
+  txt=String(txt||''); const RX=/([㐀-䶿一-鿿豈-﫿々〆ヵヶ]+)([ぁ-ゖ]+)/g;
+  let total=0, hit=0;
+  const sure=readLen;
+  for(const m of txt.matchAll(RX)){ total++; if(sure(m[1], m[2])) hit++ }
+  if(hit<2 || hit < total*0.5) return {text:txt, n:0};
+  let n=0;
+  const text=txt.replace(RX, (all,k,h)=>{ const len=sure(k,h); if(!len) return all; n++; return k+h.slice(len) });
+  return {text, n};
+};
+// one call for a paste: HTML ruby first, then the plain-text table
+SK.cleanPaste = async (data)=>{
+  const html = data && data.getData ? data.getData('text/html') : '', plain = data && data.getData ? data.getData('text') : String(data||'');
+  const r = SK.rubyText(html);
+  if(r!=null && r!==plain.trim()) return {text:r, n:0, changed:true};
+  if(!/[㐀-鿿][ぁ-ゖ]/.test(plain)) return {text:plain, n:0, changed:false};
+  await SK.loadYomi();
+  const s = SK.stripFurigana(plain);
+  return {text:s.text, n:s.n, changed:s.n>0};
+};
+
 /* ---------------- captions → lyric lines ---------------- */
 const normCue = x=>String(x||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
 function cueSim(a, b){
@@ -499,6 +614,8 @@ SK.ytClock = ()=>{
 };
 
 /* ---------------- sync helpers ---------------- */
+// tap line i at `now`: only that line changes (the rest moves only with "shift all" in step 3)
+SK.retime = (lines, i, now)=>{ const l=lines[i]; if(l) l.t=Math.round(now*10)/10 };
 // timed rows of a list in written order; a row whose time goes backwards is left out (it can't make the highlight jump)
 const listCache = new WeakMap();
 SK.timesOf = list=>{
@@ -680,9 +797,11 @@ SK.debugBox = info=>{
     'follow  '+(info.autoScroll?(pause>0?'paused '+(pause/1000).toFixed(1)+'s (hand scroll)':'on'):'off'),
   ].join('\n');
 };
+
 return SK;
 })();
-const SK = SongKit.init({esc, ico:n=>ico(n), t, L, lang:()=>S.lang}); SK.mergeStrings(T);
+/* ==== /songkit ==== */
+const SK = SongKit.init({esc, ico:n=>ico(n), t, L, lang:()=>S.lang, yomiUrl:'songkit-yomi.txt'}); SK.mergeStrings(T);
 const view = ()=>S.draft || DATA;
 const songById = id=>view().songs.find(s=>s.id===id);
 
@@ -870,6 +989,7 @@ function render(keep){
   let song=null;
   if(r.view==='song'||r.view==='edit'){ song=songById(r.id); if(!song){ location.hash='chant'; return } }
   const editing = r.view==='edit' && S.owner;
+  if(editing) SK.loadYomi();   // kanji readings for taking furigana out of pasted lyrics (small, loaded once)
   if(editing) song = curSong();
   S.clipSong = song;
   const key = [r.view, r.id||'', song?(ytId(song.yt)||nicoId(song.yt)||''):'', editing?'e':''].join('|');
@@ -2271,6 +2391,7 @@ function parseLRC(txt){ return SK.parseLRC(txt) }   // songkit (word-level <time
 function parseSRT(txt){ return SK.parseSRT(txt) }   // songkit (SRT and WebVTT)
 const RX_JA=/[぀-ヿ㐀-鿿ｦ-ﾟ]/, RX_KO=/[가-힣ㄱ-ㆎ]/;
 function parseMixed(txt, fmtKind){
+  txt = SK.stripFurigana(txt).text;   // furigana typed / pasted earlier (the paste handler already cleans most)
   const all = txt.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const kinds = all.map(l=>RX_KO.test(l) && !RX_JA.test(l) ? 'K' : 'J');
   // block layout: J J J ... K K K ... (K count = n or 2n)
@@ -2365,6 +2486,8 @@ function splitByWeights(text, weights){
 }
 function pasteOnto(s, rows, overwrite){
   const lyr = s.lines.filter(l=>l.kind==='lyric');
+  // a pasted row that is one of our lines plus its furigana becomes that line exactly (so it lines up)
+  rows.forEach(r=>{ if(/[㐀-鿿][ぁ-ゖ]/.test(r.ly) && !lyr.some(l=>l.ly===r.ly)){ const hit=lyr.find(l=>SK.cleanByRef(r.ly, l.ly)); if(hit) r.ly=hit.ly } });
   const groups = alignRows(rows, lyr);
   let p=0, q=0, joined=0, joinedTo=0, split=0, splitTo=0; const hit=new Set(), splitRows=[], used=new Set();
   const cat=(rs,f)=>rs.map(r=>r[f]).filter(Boolean).join(' ');
@@ -2512,7 +2635,7 @@ function editAction(a, v, ri){
   switch(a){
     case 'step': S.step=+v; S.pick=null; S.mixMsg=''; S.attMsg=''; render(true); { const m=document.querySelector('.ed-main'); if(m){ const top=m.getBoundingClientRect().top; if(top<0||top>window.innerHeight*0.6) window.scrollTo(0, Math.max(0, top+window.scrollY-120)) } } return;
     case 'st1next': {
-      const ta=document.getElementById('src-lyrics'); const txt=ta?ta.value:(S.srcText||'');
+      const ta=document.getElementById('src-lyrics'); const txt=SK.stripFurigana(ta?ta.value:(S.srcText||'')).text;
       const texts=txt.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
       const times = S.importTimes && S.importTimes.length===texts.length ? S.importTimes : null;
       const cur = Ls.filter(l=>l.kind==='lyric').map(l=>l.ly);
@@ -2649,12 +2772,33 @@ root.addEventListener('input', e=>{
   }
   saveDraft();
 });
+/* pasting LRC / SRT / VTT / a YouTube transcript into the lyrics box keeps its timings (step 3 starts already synced) */
+/* lyrics pasted with their furigana (重おもい) come in without it — HTML ruby is dropped, plain text goes through the reading table */
+const LYR_BOXES = /^(src-lyrics|mix-src|mix2-src)$/;
+root.addEventListener('focusin', e=>{ if(LYR_BOXES.test(e.target.id||'')) SK.loadYomi() });
+function furiNote(el, msg){
+  let n = el.parentNode.querySelector(':scope > .furi-msg');
+  if(!n){ n=document.createElement('p'); n.className='okmsg furi-msg'; el.insertAdjacentElement('afterend', n) }
+  n.textContent = msg;
+}
 root.addEventListener('paste', e=>{
-  if(e.target.id!=='src-lyrics') return;
-  const txt=(e.clipboardData||window.clipboardData).getData('text'); const list=SK.parseTimed(txt);
-  if(list.length<2) return;
-  e.preventDefault(); S.srcText=list.map(x=>x.text).join('\n'); S.importTimes=list.map(x=>x.t);
-  S.lrc.msg=t('pasteTimed').replace('{n}', list.length); render(true);
+  const el=e.target; if(!LYR_BOXES.test(el.id||'')) return;
+  const cd=e.clipboardData||window.clipboardData, plain=cd.getData('text'), html=cd.getData('text/html')||'';
+  const maybeFuri = SK.rubyText(html)!=null || /[㐀-鿿][ぁ-ゖ]/.test(plain);
+  const timed = el.id==='src-lyrics' ? SK.parseTimed(plain) : [];
+  if(!maybeFuri && timed.length<2) return;
+  e.preventDefault();
+  SK.cleanPaste({getData:k=>k==='text/html'?html:plain}).then(r=>{
+    const txt = r.text;
+    if(el.id==='src-lyrics'){
+      const list=SK.parseTimed(txt);
+      if(list.length>=2){ S.srcText=list.map(x=>x.text).join('\n'); S.importTimes=list.map(x=>x.t);
+        S.lrc.msg=t('pasteTimed').replace('{n}', list.length)+(r.changed?' '+t('furiDone'):''); render(true); return }
+    }
+    const a=el.selectionStart??el.value.length, b=el.selectionEnd??el.value.length;
+    el.setRangeText(txt, a, b, 'end'); el.dispatchEvent(new Event('input', {bubbles:true}));
+    if(r.changed) furiNote(el, r.n ? t('furiDoneN').replace('{n}', r.n) : t('furiDone'));
+  });
 });
 root.addEventListener('change', e=>{
   const el = e.target;

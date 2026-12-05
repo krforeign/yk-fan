@@ -1618,7 +1618,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 /* phones: no background blur behind the top menu on song pages (costly while lyrics scroll) */
 @media (max-width:900px){ html.song-root .side::before{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--paper)} }
 
-/* ================= song tab engine (versions, play range, notes, credit form, captions) ================= */
+/* ==== songkit (embedded) — styles for the song tab engine ==== */
 /* unreleased songs */
 .unrel-tag{display:inline-flex;align-items:center;gap:.25em;padding:.1em .55em;border-radius:999px;border:1px dashed currentColor;font-size:.72rem;font-weight:700;letter-spacing:.04em;opacity:.8}
 .unrel-box{margin:0 0 1rem;padding:.8rem 1rem;border-radius:14px;border:1px dashed color-mix(in srgb,currentColor 45%,transparent);background:color-mix(in srgb,currentColor 5%,transparent)}
@@ -1678,6 +1678,7 @@ label.chk.wide{grid-column:1/-1;display:flex;align-items:center;gap:.5em;font-si
 /* ?debug=1 */
 .dbg-box{position:fixed;right:8px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:999;margin:0;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#9EF5B8;font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;pointer-events:none;white-space:pre}
 @media (min-width:900px){.dbg-box{bottom:8px}}
+/* ==== /songkit ==== */
 
 /* song tab on phones */
 /* the play-range note gets its own line, and the compact (playing) bar keeps only the title */
