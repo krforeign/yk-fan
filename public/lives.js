@@ -171,15 +171,15 @@ window.LIVES = [
 {"id": "1812586", "d": "2026-11-06", "t": "米津玄師 2026 TOUR / GHOST", "v": "ビッグハット", "p": "長野県", "k": "S", "tour": "ghost", "s": ["YELLOW GHOST", "春雷", "感電", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "Flamingo", "さよーならまたいつか！", "烏", "LADY", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "ゴーゴー幽霊船", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "迷える羊"], "new": ["春が灯り", "こんにちはごきげんよう！"], "daily": ["1991", "ゴーゴー幽霊船"]},
 {"id": "1812587", "d": "2026-11-07", "t": "米津玄師 2026 TOUR / GHOST", "v": "ビッグハット", "p": "長野県", "k": "S", "tour": "ghost", "s": ["YELLOW GHOST", "春雷", "感電", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "Flamingo", "さよーならまたいつか！", "烏", "LADY", "メランコリーキッチン", "打上花火", "Lemon", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "迷える羊"], "new": ["春が灯り", "こんにちはごきげんよう！"], "daily": ["打上花火", "BOW AND ARROW"]},
 {"id": "1812588", "d": "2026-11-11", "t": "米津玄師 2026 TOUR / GHOST", "v": "Kアリーナ横浜", "p": "神奈川県", "k": "S", "tour": "ghost", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "Lemon", "1991", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "ゴーゴー幽霊船", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "new": ["春が灯り", "こんにちはごきげんよう！"], "daily": ["1991", "ゴーゴー幽霊船"]},
-{"id": "1812589", "d": "2026-11-12", "t": "米津玄師 2026 TOUR / GHOST", "v": "Kアリーナ横浜", "p": "神奈川県", "k": "S", "tour": "ghost", "s": ["YELLOW GHOST", "春雷", "感電", "LADY", "Flamingo", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"]},
+{"id": "1812589", "d": "2026-11-12", "t": "米津玄師 2026 TOUR / GHOST", "v": "Kアリーナ横浜", "p": "神奈川県", "k": "S", "tour": "ghost", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"]},
 {"id": "1812590", "d": "2026-11-18", "t": "米津玄師 2026 TOUR / GHOST", "v": "大阪城ホール", "p": "大阪府", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "ゴーゴー幽霊船", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
 {"id": "1812591", "d": "2026-11-19", "t": "米津玄師 2026 TOUR / GHOST", "v": "大阪城ホール", "p": "大阪府", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "LOSER", "夜鷹", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
 {"id": "1812592", "d": "2026-11-27", "t": "米津玄師 2026 TOUR / GHOST", "v": "マリンメッセ福岡 A館", "p": "福岡県", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "LOSER", "夜鷹", "ゴーゴー幽霊船", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
 {"id": "1812593", "d": "2026-11-28", "t": "米津玄師 2026 TOUR / GHOST", "v": "マリンメッセ福岡 A館", "p": "福岡県", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "LOSER", "夜鷹", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
 {"id": "1812594", "d": "2026-12-03", "t": "米津玄師 2026 TOUR / GHOST", "v": "グランディ・21 セキスイハイムスーパーアリーナ", "p": "宮城県", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "LOSER", "夜鷹", "ゴーゴー幽霊船", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
-{"id": "1812595", "d": "2026-12-04", "t": "米津玄師 2026 TOUR / GHOST", "v": "グランディ・21 セキスイハイムスーパーアリーナ", "p": "宮城県", "k": "S", "tour": "ghost"},
-{"id": "1812596", "d": "2026-12-08", "t": "米津玄師 2026 TOUR / GHOST", "v": "ポートメッセなごや 第1展示館", "p": "愛知県", "k": "S", "tour": "ghost"},
-{"id": "1812597", "d": "2026-12-09", "t": "米津玄師 2026 TOUR / GHOST", "v": "ポートメッセなごや 第1展示館", "p": "愛知県", "k": "S", "tour": "ghost"},
+{"id": "1812595", "d": "2026-12-04", "t": "米津玄師 2026 TOUR / GHOST", "v": "グランディ・21 セキスイハイムスーパーアリーナ", "p": "宮城県", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "LOSER", "夜鷹", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
+{"id": "1812596", "d": "2026-12-08", "t": "米津玄師 2026 TOUR / GHOST", "v": "ポートメッセなごや 第1展示館", "p": "愛知県", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "夜鷹", "LOSER", "ゴーゴー幽霊船", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
+{"id": "1812597", "d": "2026-12-09", "t": "米津玄師 2026 TOUR / GHOST", "v": "ポートメッセなごや 第1展示館", "p": "愛知県", "k": "S", "s": ["YELLOW GHOST", "春雷", "感電", "Flamingo", "LADY", "ゆめうつつ", "クランベリーとパンケーキ", "死神", "さよーならまたいつか！", "メランコリーキッチン", "1991", "Lemon", "JANE DOE", "海の幽霊", "LOSER", "夜鷹", "BOW AND ARROW", "ピースサイン", "KICK BACK", "IRIS OUT"], "e": ["春が灯り", "こんにちはごきげんよう！", "烏", "迷える羊"], "tour": "ghost"},
 {"id": "1812598", "d": "2026-12-16", "t": "米津玄師 2026 TOUR / GHOST", "v": "Kアリーナ横浜", "p": "神奈川県", "k": "S", "tour": "ghost"},
 {"id": "1812599", "d": "2026-12-17", "t": "米津玄師 2026 TOUR / GHOST", "v": "Kアリーナ横浜", "p": "神奈川県", "k": "S", "tour": "ghost"},
 {"id": "2013664", "d": "2026-12-26", "t": "KENSHI YONEZU 2026-2027 WORLD TOUR / GHOST", "v": "台北ドーム", "p": "台湾", "k": "S", "tour": "ghost"},
@@ -203,4 +203,18 @@ window.LIVES = [
 (function(){
   const BROADCAST = /紅白歌合戦|レコード大賞|FNS歌謡祭|ミュージックステーション|Mステ|CDTV|ベストアーティスト|THE MUSIC DAY|音楽の日|生放送/;
   window.LIVES = window.LIVES.filter(l => !BROADCAST.test(l.t||'') && !/オンライン/.test(l.v||''));
+})();
+
+// Corrections where LiveFans has it wrong. Applied after the data above, so a re-scrape can't undo them.
+// at = index in the main set (s) or encore (e), counted from 0; songs = what those slots really were.
+(function(){
+  const FIX = [
+    {id:'1812589', part:'s', at:3, songs:['Flamingo','LADY']},   // 2026-11-12 Kアリーナ横浜: Flamingo was 4th, LADY 5th
+  ];
+  FIX.forEach(f=>{
+    const l = window.LIVES.find(x=>x.id===f.id), a = l && l[f.part];
+    if(!a) return;
+    const cur = a.slice(f.at, f.at+f.songs.length);
+    if(cur.length===f.songs.length && cur.slice().sort().join('\n')===f.songs.slice().sort().join('\n')) a.splice(f.at, f.songs.length, ...f.songs);
+  });
 })();
